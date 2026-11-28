@@ -63,7 +63,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Device Model",
-   "options": "\nClover Flex\nClover Mini 2\nClover Compact\nOther"
+   "options": "\nClover Flex\nClover Mini 2\nClover Mini 3\nClover Compact\nOther"
   },
   {
    "fieldname": "column_break_stall",

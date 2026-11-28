@@ -279,9 +279,11 @@ class CloverClient:
 	def ping(self) -> dict:
 		"""Verify the cloud connection to this device. Raises ``CloverError`` if unreachable.
 
-		TODO(sandbox): confirm a merchant *test* token is accepted here in sandbox and that
-		production requires an OAuth token (Clover docs say REST Pay Display rejects a plain
-		merchant API token; the approval docs say sandbox allows it).
+		Confirmed 2026-11-28 on production (api.clover.com): a private merchant API token is
+		rejected on this endpoint with HTTP 401 {"message": "Unauthorized", "type": "UNAUTHORIZED"},
+		with or without X-POS-Id. The same token works on GET /v3/merchants/.... Production
+		requires an OAuth token from a Clover developer app (and that app's RAID in X-POS-Id).
+		TODO(sandbox): confirm whether a sandbox *merchant test* token is accepted on ping/sale.
 		"""
 		resp = self._call("GET", PATH_PING, read_timeout=20)
 		if resp.status_code == 200 and resp.body.get("connected") is not False:

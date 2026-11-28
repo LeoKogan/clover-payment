@@ -3,11 +3,19 @@
 Route **ERPNext standard POS** card payments to **Clover** terminals (Canada, REST Pay Display via Clover Cloud).
 Separate Frappe app: depends only on `frappe` and `erpnext`; no ERPNext core files are edited.
 
-Status: **v0.1.0-test, TEST SITE ONLY** (crafted-pos.localhost). Not installed on production.
+Status: **v0.1.1-test, TEST SITE ONLY** (crafted-pos.localhost). Not installed on production.
 
 #### What it adds
 * **Clover Device** doctype: one terminal per POS Profile (stall). Environment, merchant id, device serial,
   RAID, access token (Password), timeout, manual-key fallback, and a **Test Connection** button.
+
+**Production token caveat (confirmed 2026-11-28):** a private merchant API token created under
+Account & Setup → API Tokens works on Clover's `/v3/merchants/...` REST API, but REST Pay Display
+(`https://api.clover.com/connect/v1/...`) rejects it with HTTP 401 Unauthorized. Production device
+ping, display and sale require an OAuth token from a Clover developer app that has REST Pay Display
+enabled, plus that app's Remote App ID (RAID). Test Connection reports this clearly when the wrong
+kind of token is saved.
+
 * **Clover Transaction** doctype: audit log of every card attempt (idempotency key, status, Clover payment id,
   auth code, card brand/last4, raw JSON). Read-only; created by the app.
 * **POS button** `Charge on Clover` (via `page_js`): sends the amount to the stall's terminal, polls the result,

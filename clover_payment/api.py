@@ -93,7 +93,10 @@ def test_connection(device):
 	frappe.has_permission("Clover Device", "write", doc=device, throw=True)
 	doc = frappe.get_doc("Clover Device", device)
 
-	missing = _missing_credentials(doc)
+	# RAID is required to *enable* the device, but a Test Connection without it is still useful:
+	# it tells us whether the token is accepted by REST Pay Display at all. A private merchant
+	# API token is rejected with HTTP 401 even when every other field is filled.
+	missing = [item for item in _missing_credentials(doc) if item != _("Remote App ID (RAID)")]
 	if missing:
 		result = {
 			"ok": False,
@@ -143,9 +146,17 @@ def _friendly_error(exc, device):
 	"""Plain-language explanation of a failed Clover call for cashiers/managers."""
 	code = exc.status_code
 	if code in (401, 403):
+		# Confirmed 2026-11-28 against api.clover.com with a production merchant private API
+		# token (the kind created under Account & Setup → API Tokens): every /connect/v1 call
+		# returned HTTP 401 {"message": "Unauthorized", "type": "UNAUTHORIZED"}, including ping,
+		# welcome, display and sale, with or without X-POS-Id. The same token returned HTTP 200
+		# on GET /v3/merchants/...  Clover's docs require an OAuth token from a developer app
+		# for REST Pay Display; the 401 is the merchant-token rejection, not a missing RAID.
 		return _(
-			"Clover rejected the access token (HTTP {0}). Check the token for this merchant. In Sandbox use "
-			"the test merchant token; Production needs an OAuth token from the approved Clover app."
+			"REST Pay Display rejected this access token (HTTP {0} Unauthorized). A private merchant "
+			"API token (Account & Setup → API Tokens) can read merchant data, but Clover does not "
+			"accept it for device or payment calls. Production needs an OAuth token from a Clover "
+			"developer app that has REST Pay Display enabled, plus that app's Remote App ID (RAID)."
 		).format(code)
 	if code in (400, 404):
 		return _(
