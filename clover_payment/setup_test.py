@@ -50,7 +50,7 @@ def _ensure_clearing_account(company):
 	NARDO INC and ERPNext syncs it down. If the sync does not produce the child account we create it
 	directly with the validation flag, which is acceptable on this throwaway test copy.
 	"""
-	from erpnext.accounts.utils import get_root_company
+	from erpnext.accounts.doctype.account.account import get_root_company
 
 	abbr = frappe.get_cached_value("Company", company, "abbr")
 	name = f"{ACCOUNT_NAME} - {abbr}"
