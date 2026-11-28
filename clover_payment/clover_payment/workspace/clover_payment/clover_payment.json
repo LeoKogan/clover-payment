@@ -1,0 +1,36 @@
+{
+ "app": "clover_payment",
+ "charts": [],
+ "content": "[{\"id\": \"cph0000001\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Clover Payment</b></span>\", \"col\": 12}}, {\"id\": \"cpp0000002\", \"type\": \"paragraph\", \"data\": {\"text\": \"Set up each stall's Clover card terminal, test the connection, then enable it. When a POS Profile has an enabled Clover Device, the POS payment screen shows <b>Charge on Clover</b>.\", \"col\": 12}}, {\"id\": \"cps0000003\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Clover Devices\", \"col\": 4}}, {\"id\": \"cps0000004\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Clover Transactions\", \"col\": 4}}, {\"id\": \"cps0000005\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Point of Sale\", \"col\": 4}}]",
+ "creation": "2026-11-28 13:00:00.000000",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "credit-card",
+ "idx": 0,
+ "indicator_color": "blue",
+ "is_hidden": 0,
+ "label": "Clover Payment",
+ "links": [],
+ "modified": "2026-11-28 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Clover Payment",
+ "name": "Clover Payment",
+ "number_cards": [],
+ "owner": "Administrator",
+ "public": 1,
+ "quick_lists": [],
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Accounts Manager"}
+ ],
+ "sequence_id": 99.0,
+ "shortcuts": [
+  {"color": "Blue", "doc_view": "List", "label": "Clover Devices", "link_to": "Clover Device", "type": "DocType"},
+  {"color": "Grey", "doc_view": "List", "label": "Clover Transactions", "link_to": "Clover Transaction", "type": "DocType"},
+  {"color": "Green", "label": "Point of Sale", "link_to": "point-of-sale", "type": "Page"}
+ ],
+ "title": "Clover Payment"
+}
