@@ -1,0 +1,55 @@
+[
+ {
+  "doctype": "Custom Field",
+  "dt": "Sales Invoice Payment",
+  "fieldname": "clover_transaction",
+  "fieldtype": "Link",
+  "insert_after": "reference_no",
+  "label": "Clover Transaction",
+  "module": "Clover Payment",
+  "name": "Sales Invoice Payment-clover_transaction",
+  "no_copy": 1,
+  "options": "Clover Transaction",
+  "print_hide": 1,
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Sales Invoice Payment",
+  "fieldname": "clover_payment_id",
+  "fieldtype": "Data",
+  "insert_after": "clover_transaction",
+  "label": "Clover Payment ID",
+  "module": "Clover Payment",
+  "name": "Sales Invoice Payment-clover_payment_id",
+  "no_copy": 1,
+  "print_hide": 1,
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Sales Invoice Payment",
+  "fieldname": "clover_auth_code",
+  "fieldtype": "Data",
+  "insert_after": "clover_payment_id",
+  "label": "Clover Auth Code",
+  "module": "Clover Payment",
+  "name": "Sales Invoice Payment-clover_auth_code",
+  "no_copy": 1,
+  "print_hide": 1,
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Sales Invoice Payment",
+  "fieldname": "clover_card",
+  "fieldtype": "Data",
+  "insert_after": "clover_auth_code",
+  "label": "Clover Card",
+  "module": "Clover Payment",
+  "name": "Sales Invoice Payment-clover_card",
+  "no_copy": 1,
+  "print_hide": 1,
+  "read_only": 1
+ }
+]

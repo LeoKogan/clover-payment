@@ -1,0 +1,56 @@
+/* Styles for the Clover Payment additions to the POS. All classes are prefixed "clover-". */
+
+.clover-pay-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--margin-md, 12px);
+	margin: var(--margin-sm, 8px) 0;
+	padding: 0 var(--padding-md, 12px);
+}
+
+.clover-pay-bar .clover-charge-btn {
+	min-width: 220px;
+	font-weight: 600;
+}
+
+.clover-pay-bar .clover-pay-hint {
+	font-size: var(--text-sm, 12px);
+}
+
+.clover-status {
+	text-align: center;
+	padding: var(--padding-lg, 16px);
+}
+
+.clover-status-title {
+	font-size: var(--text-xl, 18px);
+	font-weight: 600;
+}
+
+.clover-status-amount {
+	font-size: 28px;
+	font-weight: 700;
+	margin: var(--margin-sm, 8px) 0;
+}
+
+.clover-status-msg {
+	margin-bottom: var(--margin-md, 12px);
+}
+
+.clover-status-warn {
+	margin: var(--margin-md, 12px) 0;
+	font-weight: 600;
+}
+
+.clover-status-actions {
+	margin-top: var(--margin-md, 12px);
+}
+
+.clover-status-actions .btn + .btn {
+	margin-left: var(--margin-sm, 8px);
+}
+
+.clover-success .clover-status-title { color: var(--green-600, #278f5e); }
+.clover-danger .clover-status-title { color: var(--red-600, #e24c4c); }
+.clover-warning .clover-status-title,
+.clover-warning .clover-status-warn { color: var(--orange-600, #db7706); }
