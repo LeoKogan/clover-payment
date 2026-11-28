@@ -1,0 +1,237 @@
+{
+ "actions": [],
+ "allow_import": 0,
+ "allow_rename": 0,
+ "autoname": "field:pos_profile",
+ "creation": "2026-11-28 13:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "stall_section",
+  "pos_profile",
+  "device_name",
+  "device_model",
+  "column_break_stall",
+  "enabled",
+  "mode_of_payment",
+  "allow_manual_fallback",
+  "clover_section",
+  "environment",
+  "region",
+  "base_url",
+  "column_break_clover",
+  "merchant_id",
+  "device_serial",
+  "raid",
+  "app_id",
+  "access_token",
+  "behaviour_section",
+  "timeout_seconds",
+  "test_section",
+  "last_test_status",
+  "last_test_on",
+  "last_test_message"
+ ],
+ "fields": [
+  {
+   "fieldname": "stall_section",
+   "fieldtype": "Section Break",
+   "label": "Stall / POS Profile"
+  },
+  {
+   "description": "One Clover terminal per POS Profile (one per stall: CFMW, CFMS). The POS Profile must also list the Mode of Payment below.",
+   "fieldname": "pos_profile",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "POS Profile",
+   "options": "POS Profile",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "Friendly name shown to staff, e.g. \"CFMW Mini 2\".",
+   "fieldname": "device_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Device Name",
+   "reqd": 1
+  },
+  {
+   "description": "Canada supports Cloud Pay Display on Flex and Mini 2.",
+   "fieldname": "device_model",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Device Model",
+   "options": "\nClover Flex\nClover Mini 2\nClover Compact\nOther"
+  },
+  {
+   "fieldname": "column_break_stall",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "When enabled, the POS shows 'Charge on Clover' for this profile and submitting a Clover payment requires an approved Clover transaction. Leave off until Test Connection succeeds.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "default": "CLOVER",
+   "description": "The POS payment mode that means 'paid on this Clover terminal'. Default CLOVER.",
+   "fieldname": "mode_of_payment",
+   "fieldtype": "Link",
+   "label": "Mode of Payment",
+   "options": "Mode of Payment",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "description": "If ticked, a cashier may complete a sale with a CLOVER amount without an approved Clover transaction (they keyed the card on the terminal by hand, e.g. when the internet is down). If not ticked, submit is blocked unless Clover approved the amount.",
+   "fieldname": "allow_manual_fallback",
+   "fieldtype": "Check",
+   "label": "Allow Manual Key Fallback"
+  },
+  {
+   "fieldname": "clover_section",
+   "fieldtype": "Section Break",
+   "label": "Clover Account"
+  },
+  {
+   "default": "Sandbox",
+   "description": "Sandbox = Clover test merchant and dev kit (no real money). Production = live merchant.",
+   "fieldname": "environment",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Environment",
+   "options": "Sandbox\nProduction",
+   "reqd": 1
+  },
+  {
+   "default": "Canada",
+   "fieldname": "region",
+   "fieldtype": "Select",
+   "label": "Region",
+   "options": "Canada",
+   "reqd": 1
+  },
+  {
+   "description": "Filled automatically from Environment + Region. Only change it if Clover tells you to. Must be https://.",
+   "fieldname": "base_url",
+   "fieldtype": "Data",
+   "label": "Base URL"
+  },
+  {
+   "fieldname": "column_break_clover",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Clover merchant id (mId) from the Clover dashboard. Not a secret.",
+   "fieldname": "merchant_id",
+   "fieldtype": "Data",
+   "label": "Merchant ID"
+  },
+  {
+   "description": "Serial number of the terminal (Clover Setup app > About, or the dashboard). Sent as X-Clover-Device-Id.",
+   "fieldname": "device_serial",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Device Serial"
+  },
+  {
+   "description": "The Remote Application ID generated for the Clover app. Sent as X-POS-Id.",
+   "fieldname": "raid",
+   "fieldtype": "Data",
+   "label": "Remote App ID (RAID)"
+  },
+  {
+   "description": "Optional. The Clover app id (client id) of the private app, for reference.",
+   "fieldname": "app_id",
+   "fieldtype": "Data",
+   "label": "Clover App ID"
+  },
+  {
+   "description": "Sandbox: the test merchant API token. Production: the OAuth access token from the approved Clover app. Stored encrypted; never shown again.",
+   "fieldname": "access_token",
+   "fieldtype": "Password",
+   "label": "Access Token"
+  },
+  {
+   "fieldname": "behaviour_section",
+   "fieldtype": "Section Break",
+   "label": "Behaviour"
+  },
+  {
+   "default": "120",
+   "description": "How long the terminal waits for the customer (30 to 300). Sent to Clover as X-Clover-Timeout.",
+   "fieldname": "timeout_seconds",
+   "fieldtype": "Int",
+   "label": "Terminal Timeout (seconds)"
+  },
+  {
+   "fieldname": "test_section",
+   "fieldtype": "Section Break",
+   "label": "Connection Test"
+  },
+  {
+   "fieldname": "last_test_status",
+   "fieldtype": "Data",
+   "label": "Last Test Result",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_test_on",
+   "fieldtype": "Datetime",
+   "label": "Last Tested On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_test_message",
+   "fieldtype": "Small Text",
+   "label": "Last Test Message",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-11-28 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Clover Payment",
+ "name": "Clover Device",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "search_fields": "device_name,device_serial,merchant_id",
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "device_name",
+ "track_changes": 1
+}

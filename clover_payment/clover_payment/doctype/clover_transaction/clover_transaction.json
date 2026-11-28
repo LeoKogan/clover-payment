@@ -1,0 +1,308 @@
+{
+ "actions": [],
+ "allow_import": 0,
+ "allow_rename": 0,
+ "autoname": "format:CLV-{#####}",
+ "creation": "2026-11-28 13:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "invoice_doctype",
+  "invoice",
+  "amount",
+  "currency",
+  "column_break_main",
+  "status",
+  "status_message",
+  "pos_profile",
+  "clover_device",
+  "cashier",
+  "clover_section",
+  "clover_payment_id",
+  "auth_code",
+  "column_break_card",
+  "card_brand",
+  "card_last4",
+  "idem_section",
+  "idempotency_key",
+  "external_id",
+  "cancel_requested",
+  "column_break_time",
+  "sent_on",
+  "completed_on",
+  "reversal_section",
+  "reversal_type",
+  "reversal_amount",
+  "reversal_id",
+  "column_break_rev",
+  "reversal_idempotency_key",
+  "reversal_on",
+  "reversal_response_json",
+  "raw_section",
+  "request_json",
+  "response_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "invoice_doctype",
+   "fieldtype": "Link",
+   "in_list_view": 0,
+   "label": "Invoice Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "invoice",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Invoice",
+   "options": "invoice_doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Created",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Created\nWaiting on Terminal\nApproved\nDeclined\nCancelled\nFailed\nUnknown\nVoided\nRefunded",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status_message",
+   "fieldtype": "Small Text",
+   "label": "Status Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pos_profile",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "POS Profile",
+   "options": "POS Profile",
+   "read_only": 1
+  },
+  {
+   "fieldname": "clover_device",
+   "fieldtype": "Link",
+   "label": "Clover Device",
+   "options": "Clover Device",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cashier",
+   "fieldtype": "Link",
+   "label": "Cashier",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "clover_section",
+   "fieldtype": "Section Break",
+   "label": "Clover Result"
+  },
+  {
+   "fieldname": "clover_payment_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Clover Payment ID",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "auth_code",
+   "fieldtype": "Data",
+   "label": "Auth Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_card",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "card_brand",
+   "fieldtype": "Data",
+   "label": "Card Brand",
+   "read_only": 1
+  },
+  {
+   "fieldname": "card_last4",
+   "fieldtype": "Data",
+   "label": "Card Last 4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "idem_section",
+   "fieldtype": "Section Break",
+   "label": "Idempotency and Timing"
+  },
+  {
+   "description": "Created before the request is sent. A retry after a timeout re-uses this key so Clover never charges twice.",
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Idempotency Key",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "description": "Our id for this payment, sent to Clover as externalPaymentId.",
+   "fieldname": "external_id",
+   "fieldtype": "Data",
+   "label": "External Payment ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancel_requested",
+   "fieldtype": "Check",
+   "label": "Cancel Requested",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_time",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sent_on",
+   "fieldtype": "Datetime",
+   "label": "Sent to Terminal On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "completed_on",
+   "fieldtype": "Datetime",
+   "label": "Completed On",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "reversal_section",
+   "fieldtype": "Section Break",
+   "label": "Void / Refund"
+  },
+  {
+   "fieldname": "reversal_type",
+   "fieldtype": "Select",
+   "label": "Reversal Type",
+   "options": "\nVoid\nRefund",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversal_amount",
+   "fieldtype": "Currency",
+   "label": "Reversal Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversal_id",
+   "fieldtype": "Data",
+   "label": "Clover Refund/Void ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_rev",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reversal_idempotency_key",
+   "fieldtype": "Data",
+   "label": "Reversal Idempotency Key",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversal_on",
+   "fieldtype": "Datetime",
+   "label": "Reversed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversal_response_json",
+   "fieldtype": "Code",
+   "label": "Reversal Response",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "raw_section",
+   "fieldtype": "Section Break",
+   "label": "Raw Data (audit)"
+  },
+  {
+   "description": "Contains no card data and no token.",
+   "fieldname": "request_json",
+   "fieldtype": "Code",
+   "label": "Request (sent to Clover)",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "response_json",
+   "fieldtype": "Code",
+   "label": "Raw Clover Response",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-11-28 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Clover Payment",
+ "name": "Clover Transaction",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 0,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "search_fields": "invoice,clover_payment_id,status",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "clover_payment_id",
+ "track_changes": 1
+}
