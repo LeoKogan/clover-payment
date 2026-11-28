@@ -40,7 +40,7 @@ clover_payment/
   setup_test.py           # TEST-SITE-ONLY profile/account setup
   hooks.py                # page_js, app_include_css, doc_events, fixtures
   clover_payment/doctype/ # Clover Device, Clover Transaction
-  clover_payment/workspace/  + workspace_sidebar/ + desktop_icon/   # menu entry
+  clover_payment/workspace/ + sidebar/   # menu entry (+ add_to_apps_screen in hooks.py)
   fixtures/custom_field.json  # clover_* fields on the POS payment row
   public/js/pos_clover.js, public/css/pos_clover.css
   tests/

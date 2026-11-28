@@ -67,3 +67,8 @@ def assert_manager():
 		frappe.throw(
 			frappe._("Only a System Manager or Accounts Manager can do this."), frappe.PermissionError
 		)
+
+
+def check_app_permission():
+	"""Show the Apps-screen tile only to roles that may configure Clover."""
+	return bool(set(MANAGER_ROLES) & set(frappe.get_roles()))

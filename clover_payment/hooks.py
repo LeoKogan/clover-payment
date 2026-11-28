@@ -5,6 +5,17 @@ app_description = "Route ERPNext standard POS card payments to Clover terminals 
 app_email = "markets@nardo.ca"
 app_license = "mit"
 
+# Tile on the Apps screen (the test site runs the "Apps" desktop). Opens the Clover Payment workspace.
+add_to_apps_screen = [
+	{
+		"name": "clover_payment",
+		"logo": "/assets/clover_payment/images/clover-payment.svg",
+		"title": "Clover Payment",
+		"route": "/desk/clover-payment",
+		"has_permission": "clover_payment.utils.check_app_permission",
+	}
+]
+
 # Depends only on Frappe + ERPNext. Installed next to the retail app but independent of it.
 required_apps = ["frappe", "erpnext"]
 

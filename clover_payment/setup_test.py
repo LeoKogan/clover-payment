@@ -43,15 +43,37 @@ def setup_test_profile(pos_profile=DEFAULT_PROFILE):
 
 
 def _ensure_clearing_account(company):
+	"""Create "Clover Clearing" for ``company``, going through the root (parent) company first.
+
+	ERPNext only allows accounts to be created on the root company of a group and copies them to the
+	child companies. 2624691 ALBERTA LTD is a child of NARDO INC, so the account is created on
+	NARDO INC and ERPNext syncs it down. If the sync does not produce the child account we create it
+	directly with the validation flag, which is acceptable on this throwaway test copy.
+	"""
+	from erpnext.accounts.utils import get_root_company
+
 	abbr = frappe.get_cached_value("Company", company, "abbr")
 	name = f"{ACCOUNT_NAME} - {abbr}"
 	if frappe.db.exists("Account", name):
 		return name
-	# Put it under the company's bank group if there is one, else current assets.
+
+	ancestors = get_root_company(company)
+	root = ancestors[0] if ancestors else company
+	_insert_account(root)
+	if not frappe.db.exists("Account", name):
+		_insert_account(company, ignore_root_validation=True)
+	return name
+
+
+def _insert_account(company, ignore_root_validation=False):
+	abbr = frappe.get_cached_value("Company", company, "abbr")
+	if frappe.db.exists("Account", f"{ACCOUNT_NAME} - {abbr}"):
+		return
+	# Under the company's bank group if there is one, else Current Assets.
 	parent = frappe.db.get_value(
 		"Account", {"company": company, "account_type": "Bank", "is_group": 1}, "name"
 	) or frappe.db.get_value("Account", {"company": company, "account_name": "Current Assets"}, "name")
-	frappe.get_doc(
+	doc = frappe.get_doc(
 		{
 			"doctype": "Account",
 			"account_name": ACCOUNT_NAME,
@@ -60,8 +82,9 @@ def _ensure_clearing_account(company):
 			"account_type": "Bank",
 			"is_group": 0,
 		}
-	).insert(ignore_permissions=True)
-	return name
+	)
+	doc.flags.ignore_root_company_validation = ignore_root_validation
+	doc.insert(ignore_permissions=True)
 
 
 def _ensure_mode_of_payment_account(company, account):
