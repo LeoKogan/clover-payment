@@ -30,7 +30,7 @@ def get_device_name_for_profile(pos_profile, enabled_only=True):
 
 def get_invoice_payable_total(doc):
 	"""The amount the POS asks the customer to pay (mirrors ERPNext's own POS rounding rule)."""
-	if cint(frappe.db.get_single_value("System Settings", "disable_rounded_total")):
+	if cint(doc.get("disable_rounded_total")):  # per-invoice flag in v16 (not a System Setting)
 		return flt(doc.grand_total)
 	return flt(doc.rounded_total or doc.grand_total)
 

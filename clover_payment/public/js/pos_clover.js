@@ -60,7 +60,7 @@
 
 	/** The total ERPNext's POS asks the customer to pay (same rule as pos_payment.js). */
 	function payable_total(doc) {
-		return cint(frappe.sys_defaults.disable_rounded_total)
+		return cint(doc.disable_rounded_total)
 			? flt(doc.grand_total)
 			: flt(doc.rounded_total || doc.grand_total);
 	}
