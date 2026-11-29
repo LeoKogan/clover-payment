@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="ERPNext Payments logo" width="220"></p>
+
 ### Clover Payment
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/erpnextpayments)
