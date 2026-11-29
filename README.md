@@ -7,7 +7,7 @@ Status: **v0.2.0-test, TEST SITE ONLY** (crafted-pos.localhost). Not installed o
 
 #### Legal
 * [Privacy Policy](PRIVACY.md) — what the app stores on your ERPNext site and what it sends to Clover.
-* [Terms of Use](TERMS.md) — MIT license, no warranty, and your responsibilities (including your Clover agreement and PCI scope).
+* [Terms of Use](TERMS.md) — **use at your own risk**; MIT license, no warranty, and no liability except where the law forbids a disclaimer. You are responsible for your Clover agreement and PCI scope.
 
 Public copies (for the Clover listing):
 * https://github.com/LeoKogan/clover-payment/blob/main/PRIVACY.md

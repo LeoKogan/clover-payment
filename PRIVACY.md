@@ -5,6 +5,8 @@ Effective date: 28 November 2026
 
 This Privacy Policy describes how the open-source Frappe / ERPNext application **ERPNext Payments** (the "App") handles information when a merchant installs and uses it. The App is published by Leonardo Kogan, operating as NARDO INC, of Calgary, Alberta, Canada (the "Publisher").
 
+The App is provided free of charge and as-is. **You use it at your own risk**, as set out in the [Terms of Use](TERMS.md).
+
 ## 1. Who this policy covers
 
 The App is **self-hosted**. You (the merchant) install it on your own ERPNext site and operate that site. Payment requests are sent from your site to Clover's systems so a Clover terminal can take a card payment.

@@ -7,13 +7,19 @@ These Terms of Use (the "Terms") govern use of the open-source Frappe / ERPNext 
 
 By installing, copying, or using the App, you agree to these Terms. If you do not agree, do not install or use it.
 
-## 1. The software
+## 1. Use at your own risk
+
+**This App is provided free of charge, as-is. You use it entirely at your own risk.**
+
+You assume all risk of using the App, including payment errors, lost or duplicate charges, failed or incorrect refunds and voids, data loss, downtime, and any failure to meet legal, tax, card-brand, or PCI obligations. Test the App thoroughly in a non-production environment before you take live payments with it. The Publisher is not responsible for your results.
+
+## 2. The software
 
 The App is free and open-source software, licensed under the MIT License (see `license.txt` in the repository). These Terms do not limit the MIT License. Where these Terms and the MIT License conflict as to your rights to copy, modify, or distribute the source code, the MIT License controls.
 
 The listing name of the related Clover application is **ERPNext Payments**. The App is intended for merchants who run ERPNext and accept cards on Clover terminals in Canada, using Clover REST Pay Display.
 
-## 2. What the App does, and what it does not
+## 3. What the App does, and what it does not
 
 The App, when installed on your ERPNext site, can:
 
@@ -29,7 +35,7 @@ The App does **not**:
 - send your payment or customer data to the Publisher;
 - guarantee that Clover will approve a developer application, that a given device will be reachable, or that every card payment will succeed.
 
-## 3. Your responsibilities
+## 4. Your responsibilities
 
 You are responsible for:
 
@@ -42,41 +48,39 @@ You are responsible for:
 
 You must not use the App for unlawful activity, to process payments you are not authorized to take, or to circumvent Clover or card-brand rules.
 
-## 4. Privacy
+## 5. Privacy
 
 Handling of information by the App is described in [PRIVACY.md](PRIVACY.md). You are responsible for providing your own customers with any privacy notice your laws require.
 
-## 5. No warranty
+## 6. No warranty
 
 THE APP IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT.
 
 The Publisher does not warrant that the App will be uninterrupted, error-free, or compatible with every ERPNext version, Clover device, or network condition. Card payments depend on Clover, the terminal, the card networks, and your own site. A lost connection is logged so that a request can be replayed safely; it is still your responsibility to reconcile any transaction whose status is unknown.
 
-## 6. Limitation of liability
+## 7. No liability
 
-TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE PUBLISHER, ITS DIRECTORS, AND ITS CONTRIBUTORS SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, PUNITIVE, OR EXEMPLARY DAMAGES, OR FOR ANY LOSS OF PROFITS, REVENUE, DATA, GOODWILL, OR BUSINESS INTERRUPTION, ARISING OUT OF OR RELATED TO THE APP OR THESE TERMS, WHETHER IN CONTRACT, TORT (INCLUDING NEGLIGENCE), OR OTHERWISE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
-
-TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE PUBLISHER'S TOTAL LIABILITY FOR ANY CLAIM ARISING OUT OF OR RELATED TO THE APP OR THESE TERMS SHALL NOT EXCEED ONE HUNDRED CANADIAN DOLLARS (CAD $100).
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE PUBLISHER, ITS DIRECTORS, AND ITS CONTRIBUTORS SHALL HAVE NO LIABILITY WHATSOEVER ARISING OUT OF OR RELATED TO THE APP OR THESE TERMS, WHETHER IN CONTRACT, TORT (INCLUDING NEGLIGENCE), OR OTHERWISE, EVEN IF ADVISED OF THE POSSIBILITY OF DAMAGES. THIS INCLUDES, WITHOUT LIMITATION, DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, PUNITIVE, OR EXEMPLARY DAMAGES, AND ANY LOSS OF PROFITS, REVENUE, DATA, GOODWILL, OR BUSINESS INTERRUPTION, AS WELL AS LOSS ARISING FROM PAYMENT ERRORS, LOST OR DUPLICATE CHARGES, FAILED OR INCORRECT REFUNDS OR VOIDS, DATA LOSS, DOWNTIME, OR COMPLIANCE FAILURES.
 
 Nothing in these Terms excludes or limits liability that cannot be excluded or limited under the laws of Alberta or Canada, including liability for fraud or for death or personal injury caused by negligence, where such a limit is forbidden.
 
-## 7. Third-party services
+## 8. Third-party services
 
 Clover, ERPNext, Frappe, and any host you use are third-party services. The Publisher does not control them and is not responsible for outages, changes, fees, chargebacks, holds, or decisions by Clover or a card brand (including whether a developer app is approved). Your use of those services is governed by their terms.
 
-## 8. Changes
+## 9. Changes
 
 The Publisher may update these Terms in the public repository. The effective date at the top will be revised. If you do not agree to an update, stop using the App and do not install the newer version.
 
-## 9. Governing law
+## 10. Governing law
 
 These Terms are governed by the laws of the Province of Alberta and the federal laws of Canada applicable there, without regard to conflict-of-law rules. The courts of Alberta shall have exclusive jurisdiction over disputes arising out of or related to the App or these Terms, except that the Publisher may seek injunctive relief in any jurisdiction.
 
-## 10. General
+## 11. General
 
 If a provision of these Terms is held unenforceable, the rest remains in effect. These Terms, together with the MIT License and the Privacy Policy, are the entire agreement between you and the Publisher about the App. A failure to enforce a provision is not a waiver.
 
-## 11. Contact
+## 12. Contact
 
 - Email: it@nardo.ca
 - Support telephone: 587-830-3485
