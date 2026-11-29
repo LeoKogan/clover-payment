@@ -11,7 +11,12 @@ from frappe import _
 from frappe.utils import flt
 
 from clover_payment.clover_client import STATUS_APPROVED
-from clover_payment.utils import get_clover_transactions, get_device_name_for_profile, sum_amount
+from clover_payment.utils import (
+	get_clover_transactions,
+	get_clover_transactions_by_type,
+	get_device_name_for_profile,
+	sum_amount,
+)
 
 
 def _clover_rows(doc, mode_of_payment):
@@ -25,7 +30,8 @@ def validate_clover_payment(doc, method=None):
 	-----
 	* Only applies when the invoice's POS Profile has an *enabled* Clover Device.
 	  (If the device is disabled, Clover is keyed by hand exactly as before.)
-	* Returns are skipped. TODO: automatic card refund on returns (see api.refund_transaction).
+	* Returns are skipped here (they take money OUT, so there is no payment to prove). Their card
+	  refund is queued by ``refund_return_on_submit`` below.
 	* Consolidated Sales Invoices (made by POS Closing Entry from already-guarded POS Invoices)
 	  are skipped, otherwise closing would fail.
 	* If the device has "Allow Manual Key Fallback", the cashier may submit without a Clover
@@ -87,8 +93,64 @@ def _stamp_payment_row(row, approved):
 	row.reference_no = ", ".join(a.clover_payment_id for a in approved if a.clover_payment_id)[:140]
 
 
+def refund_return_on_submit(doc, method=None):
+	"""``on_submit`` of a return invoice: queue the Clover refund (or void) for the card money.
+
+	When a customer returns goods that were paid on the Clover terminal, ERPNext creates a return
+	invoice whose CLOVER payment row is negative. We queue a reversal on the original sale(s)
+	(see ``clover_payment.reversals``). The return itself is NEVER blocked or rolled back by a
+	Clover problem: if anything goes wrong we undo only our own work (savepoint) and tell the
+	cashier to refund by hand, because the invoice is already a legal record of the return.
+	"""
+	if not (doc.get("is_return") and doc.get("return_against")):
+		return
+	# Consolidated Sales Invoices (made by POS Closing Entry) summarise POS Invoices whose returns
+	# were already handled one by one; non-POS Sales Invoice returns have no card payment row.
+	if doc.doctype == "Sales Invoice" and (not doc.get("is_pos") or doc.get("is_consolidated")):
+		return
+
+	# Imported here so loading hooks never pulls in the Clover HTTP client.
+	from clover_payment import reversals
+
+	frappe.db.savepoint("clover_return_refund")
+	try:
+		plan = reversals.queue_return_refund(doc)
+	except Exception:
+		frappe.db.rollback(save_point="clover_return_refund")
+		frappe.log_error(title=f"Clover return refund could not be queued: {doc.name}")
+		frappe.msgprint(
+			_("The return was saved but the Clover refund could NOT be queued automatically. Refund the card from the original Clover Transaction."),
+			title=_("Card refund needed"),
+			indicator="red",
+		)
+		return
+
+	if plan.get("queued"):
+		lines = ", ".join(
+			f"{frappe.format_value(a['amount'], {'fieldtype': 'Currency'})} ({_(a['kind'])})" for a in plan["allocations"]
+		)
+		frappe.msgprint(
+			_("Clover refund queued: {0}. Interac cards must be inserted into the terminal when it asks. Follow progress in the Clover Transaction list.").format(lines),
+			title=_("Card refund"),
+			indicator="green",
+		)
+	for note in plan.get("notes") or []:
+		frappe.msgprint(note, title=_("Card refund needed"), indicator="orange")
+
+
 def warn_on_cancel(doc, method=None):
 	"""``before_cancel``: remind staff that cancelling an invoice does NOT refund the card."""
+	if doc.get("is_return"):
+		done = get_clover_transactions_by_type(doc.doctype, doc.name)
+		if done:
+			frappe.msgprint(
+				_("This return has Clover refund record(s): {0}. Cancelling the return does not put the money back on the card.").format(
+					", ".join(done)
+				),
+				title=_("Card refund already sent"),
+				indicator="orange",
+			)
+		return
 	approved = get_clover_transactions(doc.doctype, doc.name, [STATUS_APPROVED])
 	if approved:
 		frappe.msgprint(
