@@ -24,6 +24,25 @@ frappe.ui.form.on("Clover Device", {
 		}
 
 		frm.add_custom_button(__("Test Connection"), () => clover_test_connection(frm)).addClass("btn-primary");
+		// OAuth: production REST Pay Display needs a token issued to our Clover app for this merchant.
+		frm.add_custom_button(__("Connect to Clover"), () => clover_connect(frm), __("Clover"));
+		frm.add_custom_button(__("Renew Tokens Now"), () => clover_refresh_now(frm), __("Clover"));
+
+		// Back from Clover's approval page (see oauth.handle_callback's redirect).
+		if (new URLSearchParams(window.location.search).get("clover_oauth") === "ok") {
+			frappe.show_alert({ message: __("Connected to Clover."), indicator: "green" });
+		}
+		if (frm.doc.oauth_status) {
+			const connected = (frm.doc.oauth_status || "").startsWith("Connected");
+			frm.dashboard.add_comment(
+				`<b>${__("OAuth")}:</b> ${frappe.utils.escape_html(frm.doc.oauth_status)}` +
+					(frm.doc.access_token_expires_on
+						? ` (${__("access token expires")} ${frappe.datetime.str_to_user(frm.doc.access_token_expires_on)})`
+						: ""),
+				connected ? "green" : "orange",
+				true
+			);
+		}
 
 		if (frm.doc.environment === "Production") {
 			frm.set_intro(__("Production: real card payments."), "orange");
@@ -56,6 +75,45 @@ function clover_sync_base_url(frm) {
 	const known = Object.values(CLOVER_DEFAULT_URLS);
 	if (!current || known.includes(current)) {
 		frm.set_value("base_url", CLOVER_DEFAULT_URLS[frm.doc.environment] || "");
+	}
+}
+
+async function clover_connect(frm) {
+	// The server needs the saved App ID, so save first. It returns Clover's authorize URL, with a
+	// one-time state that the callback checks. We show the redirect URI so it can be registered.
+	if (frm.is_dirty()) {
+		await frm.save();
+	}
+	const r = await frappe.call({
+		method: "clover_payment.api.get_authorize_url",
+		args: { device: frm.doc.name },
+		type: "POST",
+	});
+	const info = r.message || {};
+	frappe.confirm(
+		__("You will be sent to Clover ({0}) to sign in as the merchant and approve the app.<br><br>Clover must be allowed to redirect to:<br><code>{1}</code>", [
+			frappe.utils.escape_html(info.environment || ""),
+			frappe.utils.escape_html(info.redirect_uri || ""),
+		]),
+		() => {
+			window.location.href = info.url;
+		}
+	);
+}
+
+async function clover_refresh_now(frm) {
+	frappe.dom.freeze(__("Renewing tokens..."));
+	try {
+		const r = await frappe.call({
+			method: "clover_payment.api.refresh_tokens_now",
+			args: { device: frm.doc.name },
+			type: "POST",
+		});
+		const res = r.message || {};
+		frappe.show_alert({ message: res.message || "", indicator: res.ok ? "green" : "red" });
+		await frm.reload_doc();
+	} finally {
+		frappe.dom.unfreeze();
 	}
 }
 

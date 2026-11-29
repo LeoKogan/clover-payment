@@ -100,12 +100,21 @@
 		if (!$bar.length) {
 			$bar = $(`
 				<div class="clover-pay-bar">
+					<input type="email" class="form-control input-sm clover-receipt-email"
+						placeholder="${__("Receipt email (optional)")}" autocomplete="off">
 					<button class="btn btn-primary clover-charge-btn" type="button"></button>
 					<div class="clover-pay-hint text-muted"></div>
 				</div>`);
 			$payment.find(".submit-order-btn").before($bar);
 			$bar.find(".clover-charge-btn").on("click", () => on_charge_click(frm, cfg));
 		}
+
+		// Pre-fill with the customer's contact email once; the cashier may type another or clear it.
+		const $email = $bar.find(".clover-receipt-email");
+		if (!$email.data("clover-prefilled")) {
+			$email.val(frm.doc.contact_email || "").data("clover-prefilled", true);
+		}
+		$email.toggle(!row.clover_transaction);
 
 		const $btn = $bar.find(".clover-charge-btn");
 		const $hint = $bar.find(".clover-pay-hint");
@@ -141,6 +150,9 @@
 			return;
 		}
 
+		// Optional: Clover emails the receipt to this address and skips its on-screen receipt choice.
+		const receipt_email = ($(".clover-receipt-email").val() || "").trim();
+
 		// Put the amount on the CLOVER row so ERPNext's totals show it while the customer pays.
 		await frappe.model.set_value(row.doctype, row.name, "amount", amount);
 
@@ -153,6 +165,7 @@
 					invoice_doctype: frm.doc.doctype,
 					invoice: frm.doc.name,
 					amount,
+					receipt_email,
 				},
 				type: "POST",
 			});

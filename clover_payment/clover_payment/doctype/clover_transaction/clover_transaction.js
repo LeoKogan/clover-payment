@@ -18,6 +18,16 @@ frappe.ui.form.on("Clover Transaction", {
 
 		if (frm.is_new()) return;
 
+		const is_reversal = ["Refund", "Void"].includes(frm.doc.transaction_type);
+
+		if (is_reversal && ["Failed", "Unknown"].includes(frm.doc.status)) {
+			// Failed = Clover provably did nothing -> retry with a new key. Unknown = replay the same key.
+			frm.add_custom_button(__("Retry"), () =>
+				clover_txn_call(frm, "retry_reversal", {}, __("Retrying...")),
+				__("Actions")
+			);
+		}
+
 		if (CLOVER_UNRESOLVED.includes(frm.doc.status)) {
 			frm.add_custom_button(__("Check status"), () =>
 				clover_txn_call(frm, "recheck_transaction", {}, __("Asking Clover again...")),
@@ -38,10 +48,10 @@ frappe.ui.form.on("Clover Transaction", {
 			}, __("Actions"));
 		}
 
-		if (frm.doc.status === "Approved") {
+		if (frm.doc.status === "Approved" && !is_reversal) {
 			frm.add_custom_button(__("Void"), () => {
 				frappe.confirm(
-					__("Void this payment? Clover only allows a void shortly after the sale (about 25 minutes); later it becomes a refund."),
+					__("Void this payment? A void cancels the whole payment and Clover only allows it within about 25 minutes of the sale. For anything else use Refund."),
 					() => clover_txn_call(frm, "void_transaction", {})
 				);
 			}, __("Actions"));
@@ -50,7 +60,7 @@ frappe.ui.form.on("Clover Transaction", {
 					{
 						fieldname: "amount",
 						fieldtype: "Currency",
-						label: __("Refund amount (leave empty for the full amount)"),
+						label: __("Refund amount (leave empty for everything still refundable)"),
 					},
 					(v) => clover_txn_call(frm, "refund_transaction", { amount: v.amount || null }),
 					__("Refund on Clover"),

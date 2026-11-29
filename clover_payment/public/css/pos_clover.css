@@ -54,3 +54,8 @@
 .clover-danger .clover-status-title { color: var(--red-600, #e24c4c); }
 .clover-warning .clover-status-title,
 .clover-warning .clover-status-warn { color: var(--orange-600, #db7706); }
+
+/* Optional receipt-email box above the "Charge on Clover" button. */
+.clover-pay-bar .clover-receipt-email {
+	margin-bottom: var(--margin-sm, 8px);
+}
