@@ -25,8 +25,9 @@ from frappe.utils.password import get_decrypted_password
 from clover_payment import api, events, oauth, reversals
 from clover_payment import clover_client as cc
 
-DEVICE = "SMOKE V020 DEVICE"
 PROFILE = "GLWH - POS"  # an existing test profile with no Clover device of its own
+DEVICE = PROFILE  # Clover Device is named after its POS Profile (autoname field:pos_profile)
+DEVICE_NAME = "SMOKE V020 DEVICE"  # the temp device is recognised (and only deleted) by this title
 DRAFT_INVOICE = "ACC-PSINV-2026-00001"  # draft POS Invoice on that profile
 ORIGINAL_INVOICE = "ACC-PSINV-2026-00002"  # any existing invoice: only used as a link target
 results = []
@@ -87,14 +88,21 @@ def fake_clover(fake):
 		yield fake
 
 
-def _make_device(env="Sandbox"):
+def _drop_device():
+	"""Delete the temp device, but never a real one that happens to sit on the same profile."""
 	if frappe.db.exists("Clover Device", DEVICE):
+		if frappe.db.get_value("Clover Device", DEVICE, "device_name") != DEVICE_NAME:
+			raise RuntimeError(f"{DEVICE} is a real Clover Device, not the smoke-test one: refusing to touch it.")
 		frappe.delete_doc("Clover Device", DEVICE, force=1, ignore_permissions=True)
+
+
+def _make_device(env="Sandbox"):
+	_drop_device()
 	doc = frappe.get_doc(
 		{
 			"doctype": "Clover Device",
 			"pos_profile": PROFILE,
-			"device_name": DEVICE,
+			"device_name": DEVICE_NAME,
 			"enabled": 0,
 			"mode_of_payment": "CLOVER",
 			"environment": env,
@@ -529,8 +537,7 @@ def run():
 	finally:
 		frappe.db.rollback()
 		_delete_rows()
-		if frappe.db.exists("Clover Device", DEVICE):
-			frappe.delete_doc("Clover Device", DEVICE, force=1, ignore_permissions=True)
+		_drop_device()
 		settings = frappe.get_single("Clover Settings")
 		settings.sandbox_app_secret = ""
 		settings.save(ignore_permissions=True)
@@ -566,8 +573,7 @@ def cleanup_http_callback_test():
 	_refuse_unless_test_site()
 	print("device status after HTTP callback:", frappe.db.get_value("Clover Device", DEVICE, "oauth_status"))
 	print("access token stored:", bool(get_decrypted_password("Clover Device", DEVICE, "access_token", raise_exception=False)))
-	if frappe.db.exists("Clover Device", DEVICE):
-		frappe.delete_doc("Clover Device", DEVICE, force=1, ignore_permissions=True)
+	_drop_device()
 	settings = frappe.get_single("Clover Settings")
 	settings.sandbox_app_secret = ""
 	settings.save(ignore_permissions=True)
