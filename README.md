@@ -1,9 +1,14 @@
 ### Clover Payment
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/erpnextpayments)
+
 Route **ERPNext standard POS** card payments to **Clover** terminals (Canada, REST Pay Display via Clover Cloud).
 Separate Frappe app: depends only on `frappe` and `erpnext`; no ERPNext core files are edited.
 
 Status: **v0.2.0-test, TEST SITE ONLY** (crafted-pos.localhost). Not installed on production.
+
+#### Support the project
+This app is free and open source. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/erpnextpayments). Donations are voluntary and do not buy support, warranty or any service (see [Terms of Use](TERMS.md)).
 
 #### Legal
 * [Privacy Policy](PRIVACY.md) — what the app stores on your ERPNext site and what it sends to Clover.
