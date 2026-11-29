@@ -29,9 +29,10 @@ marked ``TODO(sandbox)``.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import requests
 
@@ -320,29 +321,66 @@ class CloverClient:
 	def get_payment(self, payment_id: str) -> ClientResponse:
 		return self._call("GET", f"{PATH_PAYMENTS}/{payment_id}")
 
-	def void(self, payment_id: str, idempotency_key: str) -> ClientResponse:
-		"""Void a sale. Clover only allows this ~25 minutes after the sale; later it is processed as a refund."""
-		return self._call("POST", f"{PATH_PAYMENTS}/{payment_id}/void", json_body={}, idempotency_key=idempotency_key)
+	def void(self, payment_id: str, idempotency_key: str, body: dict | None = None) -> ClientResponse:
+		"""Void a sale. Clover only allows this ~25 minutes after the sale; later it is processed as a refund.
 
-	def refund(self, payment_id: str, idempotency_key: str, amount_cents: int | None = None) -> ClientResponse:
+		Clover's "Make a sale" doc says a void request lists a ``voidReason`` (its sample uses
+		``USER_CANCEL``). ``body`` is built once by the caller and stored, so a replay re-sends the
+		identical request with the identical key.
+		"""
+		body = body if body is not None else build_void_body()
+		return self._call("POST", f"{PATH_PAYMENTS}/{payment_id}/void", json_body=body, idempotency_key=idempotency_key)
+
+	def refund(
+		self, payment_id: str, idempotency_key: str, amount_cents: int | None = None, body: dict | None = None
+	) -> ClientResponse:
 		"""Refund all (``amount_cents=None``) or part of a payment.
 
-		Canada: an Interac refund needs the card inserted in the device, so the cashier must
-		be at the terminal with the customer.
+		Canada: an Interac refund needs the card inserted in the device (the device prompts the
+		customer for card + PIN), so this call may block until they do. We therefore wait as long
+		as for a sale (timeout + 20 s) instead of the 30 s used for quick calls.
+		TODO(sandbox): confirm the refund endpoint honours ``X-Clover-Timeout``.
 		"""
-		body = {"fullRefund": True} if amount_cents is None else {"amount": int(amount_cents)}
-		return self._call("POST", f"{PATH_PAYMENTS}/{payment_id}/refunds", json_body=body, idempotency_key=idempotency_key)
+		if body is None:
+			body = build_refund_body(amount_cents)
+		return self._call(
+			"POST",
+			f"{PATH_PAYMENTS}/{payment_id}/refunds",
+			json_body=body,
+			idempotency_key=idempotency_key,
+			clover_timeout=self.timeout_seconds,
+			read_timeout=self.timeout_seconds + 20,
+		)
 
 	# TODO(sandbox): add get_payment_by_external_id() once the exact path is confirmed. Until then,
 	# recovery after a lost connection is done by replaying ``sale`` with the stored body + key.
 
 
-def build_sale_body(amount, external_id, tax_amount=None) -> dict:
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def clean_email(value) -> str | None:
+	"""Return a trimmed, plausible email address, or ``None`` if blank / not an email.
+
+	Deliberately lenient: Clover is the one that delivers the receipt, we only avoid sending
+	obvious junk (names, phone numbers) in the ``receipt_email`` field.
+	"""
+	value = (value or "").strip()
+	if value and len(value) <= 254 and _EMAIL_RE.match(value):
+		return value
+	return None
+
+
+def build_sale_body(amount, external_id, tax_amount=None, receipt_email=None) -> dict:
 	"""Body for ``POST /connect/v1/payments`` as a closed (final) sale, amounts in cents.
 
 	``final: true`` = closed, non-adjustable sale. Canada does not support auth/pre-auth, and
 	``final`` also means no tip adjustment. ``externalPaymentId`` is our record key so Clover
 	support (and a recovery lookup) can match the payment to the ERPNext invoice.
+
+	``receipt_email`` (optional): Clover's Canada test #1 / #3 send the receipt to this address
+	and the device skips its receipt-selection screen. Omitted when there is no valid address,
+	in which case the customer chooses a receipt on the terminal as before.
 
 	TODO(sandbox): confirm ``externalPaymentId`` is accepted in the request body, and the
 	maximum length Clover allows (we use a 32-char uuid hex).
@@ -350,7 +388,218 @@ def build_sale_body(amount, external_id, tax_amount=None) -> dict:
 	body = {"amount": to_cents(amount), "final": True, "externalPaymentId": external_id}
 	if tax_amount:
 		body["taxAmount"] = to_cents(tax_amount)
+	email = clean_email(receipt_email)
+	if email:
+		body["receipt_email"] = email
 	return body
+
+
+def build_void_body(reason: str = "USER_CANCEL") -> dict:
+	"""Void request body. Clover's sample reason is ``USER_CANCEL``."""
+	return {"voidReason": reason}
+
+
+def build_refund_body(amount_cents: int | None) -> dict:
+	"""``{"fullRefund": true}`` for a full refund, otherwise ``{"amount": <cents>}``."""
+	return {"fullRefund": True} if amount_cents is None else {"amount": int(amount_cents)}
+
+
+# --------------------------------------------------------------------------------------
+# OAuth v2 (high-trust "auth code" flow with the app secret) + expiring tokens
+# Docs: docs.clover.com/dev/docs/high-trust-app-auth-flow,
+#       .../generate-expiring-tokens-using-v2-oauth-flow,
+#       .../use-refresh-token-to-generate-new-expiring-token
+# --------------------------------------------------------------------------------------
+
+# environment -> (authorize host, token/refresh host). North America (US + Canada).
+OAUTH_HOSTS = {
+	"Sandbox": ("https://sandbox.dev.clover.com", "https://apisandbox.dev.clover.com"),
+	"Production": ("https://www.clover.com", "https://api.clover.com"),
+}
+
+# Token states returned by token_state().
+TOKEN_FRESH = "fresh"  # access token valid for longer than the margin
+TOKEN_STALE = "stale"  # access token expired / about to; refresh token still good -> refresh now
+TOKEN_REFRESH_SOON = "refresh_soon"  # access fine but the refresh token itself nears expiry -> rotate
+TOKEN_DEAD = "dead"  # refresh token expired: the merchant must reconnect
+TOKEN_UNMANAGED = "unmanaged"  # no expiry info (a pasted sandbox merchant token): never refreshed
+
+ACCESS_MARGIN_ON_USE = 5 * 60  # refresh a token that expires within 5 min when we are about to use it
+ACCESS_MARGIN_SCHEDULER = 20 * 60  # the 10-minute scheduler refreshes anything expiring within 20 min
+REFRESH_ROTATE_MARGIN = 14 * 24 * 3600  # rotate a refresh token that has < 14 days left
+
+
+def oauth_hosts(environment: str) -> tuple[str, str]:
+	"""(authorize_host, token_host) for a device environment."""
+	try:
+		return OAUTH_HOSTS[environment]
+	except KeyError:
+		raise CloverError(f"Unknown Clover environment {environment!r}.", request_sent=False) from None
+
+
+def build_authorize_url(environment: str, client_id: str, redirect_uri: str, state: str) -> str:
+	"""URL the merchant is sent to so Clover can ask them to approve the app.
+
+	``state`` is echoed back unchanged on the redirect; we use a random one-time value to bind
+	the callback to the device that started the flow (CSRF protection).
+	"""
+	authorize_host, _ = oauth_hosts(environment)
+	query = urlencode(
+		{"client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code", "state": state}
+	)
+	return f"{authorize_host}/oauth/v2/authorize?{query}"
+
+
+@dataclass
+class OAuthTokens:
+	"""An expiring token pair. Expiries are Unix timestamps (seconds), or ``None`` if Clover omitted them."""
+
+	access_token: str
+	refresh_token: str | None
+	access_expires_at: int | None
+	refresh_expires_at: int | None
+
+	def __repr__(self):  # never leak secrets into logs / tracebacks
+		return "OAuthTokens(<redacted>)"
+
+
+def parse_token_response(status_code: int, body: dict | None) -> OAuthTokens:
+	"""Turn a /oauth/v2/token or /oauth/v2/refresh response into ``OAuthTokens``.
+
+	Raises ``CloverError`` for anything that is not a clear success. The error message and
+	``body`` never contain token values (Clover error bodies carry none).
+	"""
+	body = body if isinstance(body, dict) else {}
+	if status_code == 200 and body.get("access_token"):
+
+		def _ts(key):
+			try:
+				return int(body[key]) if body.get(key) not in (None, "") else None
+			except (TypeError, ValueError):
+				return None
+
+		return OAuthTokens(
+			access_token=str(body["access_token"]),
+			refresh_token=str(body["refresh_token"]) if body.get("refresh_token") else None,
+			access_expires_at=_ts("access_token_expiration"),
+			refresh_expires_at=_ts("refresh_token_expiration"),
+		)
+	message = str(body.get("message") or body.get("error_description") or body.get("error") or "")
+	raise CloverError(
+		message or f"Clover did not issue tokens (HTTP {status_code}).",
+		status_code=status_code,
+		code=body.get("code") or body.get("error"),
+		body={k: v for k, v in body.items() if k in ("message", "code", "error", "error_description", "type")},
+		request_sent=True,
+	)
+
+
+def _post_oauth(url: str, payload: dict) -> OAuthTokens:
+	try:
+		resp = requests.post(
+			url,
+			json=payload,
+			headers={"Accept": "application/json", "User-Agent": USER_AGENT},
+			timeout=(10, 30),
+		)
+	except requests.exceptions.RequestException as exc:
+		raise CloverError(
+			f"Could not reach Clover ({exc.__class__.__name__}).", request_sent=not _is_pre_send_failure(exc)
+		) from exc
+	try:
+		body = resp.json()
+	except ValueError:
+		body = {}
+	return parse_token_response(resp.status_code, body)
+
+
+def exchange_code(environment: str, client_id: str, client_secret: str, code: str) -> OAuthTokens:
+	"""Swap the one-time authorization ``code`` for an access + refresh token pair (high-trust app)."""
+	_, token_host = oauth_hosts(environment)
+	return _post_oauth(
+		f"{token_host}/oauth/v2/token",
+		{"client_id": client_id, "client_secret": client_secret, "code": code},
+	)
+
+
+def refresh_tokens(environment: str, client_id: str, refresh_token: str) -> OAuthTokens:
+	"""Swap a refresh token for a NEW pair. The old refresh token is invalid immediately after.
+
+	Clover's refresh tokens are single-use, so the caller must persist the returned pair before
+	doing anything else (see ``clover_payment.oauth.refresh_device_tokens``).
+	"""
+	_, token_host = oauth_hosts(environment)
+	return _post_oauth(
+		f"{token_host}/oauth/v2/refresh", {"client_id": client_id, "refresh_token": refresh_token}
+	)
+
+
+def token_state(
+	access_expires_at, refresh_expires_at, now_ts, access_margin=ACCESS_MARGIN_ON_USE, has_refresh_token=True
+) -> str:
+	"""Classify a stored token pair (pure function: all times are Unix seconds).
+
+	* no expiry recorded -> ``unmanaged`` (e.g. a sandbox merchant token pasted by hand)
+	* refresh token expired (or missing while the access token is stale) -> ``dead``
+	* access token expiring within ``access_margin`` -> ``stale``
+	* refresh token expiring within 14 days -> ``refresh_soon``
+	* otherwise ``fresh``
+	"""
+	if access_expires_at is None and refresh_expires_at is None:
+		return TOKEN_UNMANAGED
+	access_stale = access_expires_at is not None and access_expires_at - now_ts <= access_margin
+	if refresh_expires_at is not None and refresh_expires_at <= now_ts:
+		return TOKEN_DEAD
+	if access_stale:
+		return TOKEN_STALE if has_refresh_token else TOKEN_DEAD
+	if has_refresh_token and refresh_expires_at is not None and refresh_expires_at - now_ts <= REFRESH_ROTATE_MARGIN:
+		return TOKEN_REFRESH_SOON
+	return TOKEN_FRESH
+
+
+# --------------------------------------------------------------------------------------
+# Refund / void planning (pure functions, unit-tested without a site)
+# --------------------------------------------------------------------------------------
+
+# Clover: a sale can only be voided within 25 minutes. Stay inside it with a safety margin so a
+# slow worker never sends a void that Clover will reject.
+VOID_WINDOW_SECONDS = 20 * 60
+
+
+def choose_reversal(sale_cents: int, already_refunded_cents: int, requested_cents: int, age_seconds) -> str:
+	"""``"void"`` or ``"refund"`` for returning ``requested_cents`` of one approved sale.
+
+	A void cancels the whole payment before settlement, so it is only right when the return
+	covers the ENTIRE sale, nothing was refunded before, and the sale is younger than the void
+	window. Everything else (partial return, older sale) is a refund.
+	"""
+	if (
+		already_refunded_cents == 0
+		and requested_cents == sale_cents
+		and age_seconds is not None
+		and 0 <= age_seconds <= VOID_WINDOW_SECONDS
+	):
+		return "void"
+	return "refund"
+
+
+def allocate_refund(sales: list[tuple[str, int]], requested_cents: int) -> tuple[list[tuple[str, int]], int]:
+	"""Spread ``requested_cents`` over approved sales, oldest first.
+
+	``sales`` = ``[(name, refundable_cents), ...]`` (refundable = amount - refunded - in flight).
+	Returns ``(allocations, shortfall_cents)`` where shortfall is what no sale could absorb
+	(it must be refunded by hand).
+	"""
+	left = int(requested_cents)
+	allocations = []
+	for name, refundable in sales:
+		if left <= 0:
+			break
+		take = min(left, max(int(refundable), 0))
+		if take > 0:
+			allocations.append((name, take))
+			left -= take
+	return allocations, max(left, 0)
 
 
 def dumps(obj) -> str:
