@@ -7,6 +7,11 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "transaction_type",
+  "original_transaction",
+  "refunded_amount",
+  "receipt_email",
+  "column_break_type",
   "invoice_doctype",
   "invoice",
   "amount",
@@ -43,6 +48,45 @@
   "response_json"
  ],
  "fields": [
+  {
+   "default": "Sale",
+   "description": "Sale = card payment. Refund / Void = money returned to a sale, logged as its own row so every attempt is auditable.",
+   "fieldname": "transaction_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Type",
+   "options": "Sale\nRefund\nVoid",
+   "read_only": 1
+  },
+  {
+   "description": "For a Refund / Void row: the approved sale it returns money to.",
+   "fieldname": "original_transaction",
+   "fieldtype": "Link",
+   "label": "Original Sale",
+   "options": "Clover Transaction",
+   "read_only": 1
+  },
+  {
+   "description": "Running total already refunded against this sale.",
+   "fieldname": "refunded_amount",
+   "fieldtype": "Currency",
+   "label": "Refunded So Far",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "description": "Address Clover was asked to send the receipt to (optional).",
+   "fieldname": "receipt_email",
+   "fieldtype": "Data",
+   "label": "Receipt Email",
+   "options": "Email",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_type",
+   "fieldtype": "Column Break"
+  },
   {
    "fieldname": "invoice_doctype",
    "fieldtype": "Link",
@@ -269,7 +313,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-28 13:00:00.000000",
+ "modified": "2026-11-28 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Clover Payment",
  "name": "Clover Transaction",

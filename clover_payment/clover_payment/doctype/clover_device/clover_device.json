@@ -25,6 +25,15 @@
   "raid",
   "app_id",
   "access_token",
+  "oauth_section",
+  "oauth_status",
+  "oauth_connected_on",
+  "access_token_expires_on",
+  "column_break_oauth",
+  "refresh_token",
+  "refresh_token_expires_on",
+  "oauth_state_hash",
+  "oauth_state_expires",
   "behaviour_section",
   "timeout_seconds",
   "test_section",
@@ -146,16 +155,80 @@
    "label": "Remote App ID (RAID)"
   },
   {
-   "description": "Optional. The Clover app id (client id) of the private app, for reference.",
+   "description": "The Clover App ID (OAuth client id) of the Clover app for this Environment. Required for 'Connect to Clover'. Not a secret.",
    "fieldname": "app_id",
    "fieldtype": "Data",
    "label": "Clover App ID"
   },
   {
-   "description": "Sandbox: the test merchant API token. Production: the OAuth access token from the approved Clover app. Stored encrypted; never shown again.",
+   "description": "Filled automatically by 'Connect to Clover' (OAuth) and renewed before it expires. Sandbox only: you may paste a test-merchant API token instead. Stored encrypted; never shown again.",
    "fieldname": "access_token",
    "fieldtype": "Password",
    "label": "Access Token"
+  },
+  {
+   "fieldname": "oauth_section",
+   "fieldtype": "Section Break",
+   "label": "OAuth Connection"
+  },
+  {
+   "fieldname": "oauth_status",
+   "fieldtype": "Small Text",
+   "label": "OAuth Status",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "oauth_connected_on",
+   "fieldtype": "Datetime",
+   "label": "Connected On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "access_token_expires_on",
+   "fieldtype": "Datetime",
+   "label": "Access Token Expires",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_oauth",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Single-use. Replaced every time the access token is renewed. Stored encrypted.",
+   "fieldname": "refresh_token",
+   "fieldtype": "Password",
+   "label": "Refresh Token",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "refresh_token_expires_on",
+   "fieldtype": "Datetime",
+   "label": "Refresh Token Expires",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "description": "SHA-256 of the one-time OAuth state while a 'Connect to Clover' is in progress.",
+   "fieldname": "oauth_state_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "OAuth State (hash)",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "oauth_state_expires",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "label": "OAuth State Expires",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
   },
   {
    "fieldname": "behaviour_section",
@@ -195,7 +268,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-28 13:00:00.000000",
+ "modified": "2026-11-28 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Clover Payment",
  "name": "Clover Device",

@@ -1,0 +1,73 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-28 19:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "issingle": 1,
+ "field_order": [
+  "oauth_section",
+  "sandbox_app_secret",
+  "production_app_secret",
+  "column_break_oauth",
+  "redirect_uri_override",
+  "redirect_uri_help"
+ ],
+ "fields": [
+  {
+   "fieldname": "oauth_section",
+   "fieldtype": "Section Break",
+   "label": "Clover App (OAuth)"
+  },
+  {
+   "description": "App Secret of the SANDBOX Clover app. Encrypted; never shown again. Used only on the server to exchange / refresh OAuth tokens.",
+   "fieldname": "sandbox_app_secret",
+   "fieldtype": "Password",
+   "label": "Sandbox App Secret"
+  },
+  {
+   "description": "App Secret of the PRODUCTION Clover app (Developer Dashboard > app > App Settings). Encrypted; never shown again.",
+   "fieldname": "production_app_secret",
+   "fieldtype": "Password",
+   "label": "Production App Secret"
+  },
+  {
+   "fieldname": "column_break_oauth",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Leave empty to use this site's own URL. Set it when Clover must redirect to a different public host (it must be a sub-path of the Site URL registered in the Clover app). Full URL ending in /api/method/clover_payment.api.oauth_callback.",
+   "fieldname": "redirect_uri_override",
+   "fieldtype": "Data",
+   "label": "OAuth Redirect URI (override)"
+  },
+  {
+   "fieldname": "redirect_uri_help",
+   "fieldtype": "HTML",
+   "label": "How to connect",
+   "options": "<p class='text-muted'>1. Paste the app secret(s) here and save.<br>2. Open a <b>Clover Device</b>, fill Environment, Merchant ID, Device Serial, RAID and <b>Clover App ID</b>, save.<br>3. Press <b>Connect to Clover</b>, sign in as the merchant and approve. Tokens refresh automatically.</p>"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-11-28 19:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Clover Payment",
+ "name": "Clover Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
