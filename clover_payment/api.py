@@ -29,13 +29,17 @@ import uuid
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
 from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime, time_diff_in_seconds
 
 from clover_payment import clover_client as cc
-from clover_payment.clover_client import CloverClient, CloverError
+from clover_payment.clover_client import CloverError
+from clover_payment import oauth, reversals
+from clover_payment.oauth import client_for
 from clover_payment.utils import (
 	UNRESOLVED_STATUSES,
 	assert_manager,
+	friendly_error,
 	get_clover_transactions,
 	get_device_name_for_profile,
 	get_invoice_payable_total,
@@ -107,7 +111,7 @@ def test_connection(device):
 		return _record_test(doc, result)
 
 	try:
-		client = CloverClient.from_device(doc)
+		client = client_for(doc)
 		client.ping()
 		result = {
 			"ok": True,
@@ -116,7 +120,7 @@ def test_connection(device):
 			),
 		}
 	except CloverError as exc:
-		result = {"ok": False, "message": _friendly_error(exc, doc)}
+		result = {"ok": False, "message": friendly_error(exc, doc)}
 	except Exception:
 		# Never let a test button crash with a traceback; log it for us, explain it for them.
 		frappe.log_error(title="Clover test connection failed")
@@ -142,34 +146,6 @@ def _missing_credentials(device):
 	return missing
 
 
-def _friendly_error(exc, device):
-	"""Plain-language explanation of a failed Clover call for cashiers/managers."""
-	code = exc.status_code
-	if code in (401, 403):
-		# Confirmed 2026-11-28 against api.clover.com with a production merchant private API
-		# token (the kind created under Account & Setup → API Tokens): every /connect/v1 call
-		# returned HTTP 401 {"message": "Unauthorized", "type": "UNAUTHORIZED"}, including ping,
-		# welcome, display and sale, with or without X-POS-Id. The same token returned HTTP 200
-		# on GET /v3/merchants/...  Clover's docs require an OAuth token from a developer app
-		# for REST Pay Display; the 401 is the merchant-token rejection, not a missing RAID.
-		return _(
-			"REST Pay Display rejected this access token (HTTP {0} Unauthorized). A private merchant "
-			"API token (Account & Setup → API Tokens) can read merchant data, but Clover does not "
-			"accept it for device or payment calls. Production needs an OAuth token from a Clover "
-			"developer app that has REST Pay Display enabled, plus that app's Remote App ID (RAID)."
-		).format(code)
-	if code in (400, 404):
-		return _(
-			"Clover did not accept the request (HTTP {0}). Check the Device Serial, the Remote App ID (RAID) "
-			"and that the Cloud Pay Display app is installed and open on the terminal. {1}"
-		).format(code, exc.message or "")
-	if exc.request_sent is False:
-		return _("Could not reach Clover at {0}. Check the internet connection and the Base URL.").format(
-			device.base_url
-		)
-	return exc.message or _("Clover did not respond as expected.")
-
-
 def _record_test(device, result):
 	device.db_set(
 		{
@@ -189,8 +165,14 @@ def _record_test(device, result):
 
 
 @frappe.whitelist(methods=["POST"])
-def start_sale(pos_profile, invoice_doctype, invoice, amount):
-	"""Create a Clover Transaction for part/all of a draft POS invoice and queue the terminal sale."""
+def start_sale(pos_profile, invoice_doctype, invoice, amount, receipt_email=None):
+	"""Create a Clover Transaction for part/all of a draft POS invoice and queue the terminal sale.
+
+	``receipt_email`` is optional: an address typed by the cashier, otherwise the invoice's
+	contact email, otherwise the Customer's email. When one is found it is sent to Clover as
+	``receipt_email`` (Clover emails the receipt and skips the on-screen receipt choice, as in
+	Clover's Canada test flows). With no address the customer picks a receipt on the terminal.
+	"""
 	if invoice_doctype not in INVOICE_DOCTYPES:
 		frappe.throw(_("Unsupported invoice type {0}.").format(invoice_doctype))
 
@@ -244,8 +226,10 @@ def start_sale(pos_profile, invoice_doctype, invoice, amount):
 		)
 
 	# --- persist BEFORE any HTTP: the idempotency key + exact request body for safe replays.
+	email = _resolve_receipt_email(invoice_doc, receipt_email)
+
 	key = uuid.uuid4().hex  # 32 chars; also used as Clover's externalPaymentId
-	body = cc.build_sale_body(amount, key, tax_amount=None)  # TODO: pass the GST portion if Clover wants taxAmount
+	body = cc.build_sale_body(amount, key, tax_amount=None, receipt_email=email)  # TODO: pass the GST portion if Clover wants taxAmount
 	txn = frappe.get_doc(
 		{
 			"doctype": "Clover Transaction",
@@ -257,6 +241,8 @@ def start_sale(pos_profile, invoice_doctype, invoice, amount):
 			"currency": invoice_doc.currency,
 			"idempotency_key": key,
 			"external_id": key,
+			"transaction_type": "Sale",
+			"receipt_email": email,
 			"status": cc.STATUS_CREATED,
 			"status_message": _("Queued. Sending to the Clover terminal..."),
 			"request_json": cc.dumps(body),
@@ -272,6 +258,23 @@ def start_sale(pos_profile, invoice_doctype, invoice, amount):
 		transaction=txn.name,
 	)
 	return {"transaction": txn.name, "status": txn.status}
+
+
+def _resolve_receipt_email(invoice_doc, typed):
+	"""Pick the address for Clover's emailed receipt: cashier-typed > invoice contact > customer."""
+	if (typed or "").strip():
+		email = cc.clean_email(typed)
+		if not email:
+			frappe.throw(_("{0} is not a valid email address for the receipt.").format(frappe.bold(typed)))
+		return email
+	for candidate in (
+		invoice_doc.get("contact_email"),
+		frappe.db.get_value("Customer", invoice_doc.get("customer"), "email_id") if invoice_doc.get("customer") else None,
+	):
+		email = cc.clean_email(candidate)
+		if email:
+			return email
+	return None  # optional: the customer chooses a receipt on the terminal
 
 
 def run_sale(transaction, replay=False):
@@ -291,17 +294,17 @@ def run_sale(transaction, replay=False):
 	device = frappe.get_doc("Clover Device", txn.clover_device)
 
 	try:
-		client = CloverClient.from_device(device)
+		client = client_for(device)
 		client.ping()  # cheap pre-flight so an offline terminal fails fast and clearly
 	except CloverError as exc:
 		if replay:
-			_save(txn, status_message=_("Still cannot reach Clover: {0}").format(_friendly_error(exc, device)))
+			_save(txn, status_message=_("Still cannot reach Clover: {0}").format(friendly_error(exc, device)))
 		else:
 			_save(
 				txn,
 				status=cc.STATUS_FAILED,
 				status_message=_("Terminal not reachable, nothing was charged. {0}").format(
-					_friendly_error(exc, device)
+					friendly_error(exc, device)
 				),
 				completed_on=now_datetime(),
 			)
@@ -424,9 +427,9 @@ def cancel_sale(transaction):
 	device = frappe.get_doc("Clover Device", txn.clover_device)
 	txn.db_set("cancel_requested", 1, commit=True)
 	try:
-		CloverClient.from_device(device).cancel()
+		client_for(device).cancel()
 	except CloverError as exc:
-		return {"status": txn.status, "message": _friendly_error(exc, device)}
+		return {"status": txn.status, "message": friendly_error(exc, device)}
 	# run_sale will receive Clover's "cancelled" answer and set the final status.
 	return {"status": txn.status, "message": _("Cancel sent to the terminal.")}
 
@@ -437,6 +440,17 @@ def recheck_transaction(transaction):
 	txn = _get_txn_for_pos_user(transaction)
 	if txn.status not in (cc.STATUS_WAITING, cc.STATUS_UNKNOWN):
 		return {"status": txn.status}
+	if txn.transaction_type in reversals.REVERSAL_TYPES:
+		# a refund/void row: replay it through the reversal job (same body, same key)
+		frappe.enqueue(
+			"clover_payment.reversals.run_reversal",
+			queue="long",
+			timeout=240,
+			enqueue_after_commit=True,
+			transaction=txn.name,
+			replay=True,
+		)
+		return {"status": txn.status, "message": _("Checking with Clover...")}
 	frappe.enqueue(
 		"clover_payment.api.run_sale",
 		queue="long",
@@ -475,68 +489,72 @@ def _get_txn_for_pos_user(transaction):
 
 
 # --------------------------------------------------------------------------------------
-# Void / refund (managers, from the Clover Transaction form)
+# OAuth: Connect to Clover (see clover_payment/oauth.py for the whole story)
+# --------------------------------------------------------------------------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def get_authorize_url(device):
+	"""Start 'Connect to Clover' for a device: returns the Clover URL to send the merchant to."""
+	frappe.has_permission("Clover Device", "write", doc=device, throw=True)
+	assert_manager()
+	return oauth.start_authorization(device)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=30, seconds=60)
+def oauth_callback(code=None, state=None, merchant_id=None, client_id=None, error=None, **kwargs):
+	"""Clover redirects the merchant's browser here after they approve the app.
+
+	Guest-accessible on purpose (Clover's redirect carries no Frappe session), so everything is
+	verified from the one-time ``state`` and the ``merchant_id``; see ``oauth.handle_callback``.
+	Register ``https://<site>/api/method/clover_payment.api.oauth_callback`` in the Clover app.
+	"""
+	return oauth.handle_callback(code=code, state=state, merchant_id=merchant_id, client_id=client_id, error=error)
+
+
+@frappe.whitelist(methods=["POST"])
+def refresh_tokens_now(device):
+	"""Manager button: renew the device's OAuth token pair right now."""
+	frappe.has_permission("Clover Device", "write", doc=device, throw=True)
+	assert_manager()
+	try:
+		did = oauth.refresh_device_tokens(device, force=True)
+	except CloverError as exc:
+		return {"ok": False, "message": exc.message}
+	return {"ok": True, "message": _("Tokens renewed.") if did else _("Nothing to renew for this device.")}
+
+
+# --------------------------------------------------------------------------------------
+# Void / refund (managers, from the Clover Transaction form). Queued, then run in a worker.
+# POS returns use the same machinery automatically: see clover_payment/reversals.py.
 # --------------------------------------------------------------------------------------
 
 
 @frappe.whitelist(methods=["POST"])
 def void_transaction(transaction):
-	"""Void an Approved sale on the terminal's processor (only valid ~25 min after the sale).
-
-	TODO(sandbox): confirm the void response shape and that Clover auto-converts a late void to a
-	refund as documented. Success here = any 2xx answer.
-	"""
+	"""Void an Approved sale (whole payment; only valid ~25 min after the sale)."""
 	assert_manager()
-	txn = frappe.get_doc("Clover Transaction", transaction)
-	_assert_reversible(txn)
-	return _reverse(txn, "Void", None)
+	sale = frappe.get_doc("Clover Transaction", transaction)
+	name = reversals.queue_reversal(sale.name, "Void", cc.to_cents(sale.amount), sale.invoice_doctype, sale.invoice)
+	return {"status": sale.status, "message": _("Void queued ({0}).").format(name), "reversal": name}
 
 
 @frappe.whitelist(methods=["POST"])
 def refund_transaction(transaction, amount=None):
-	"""Refund an Approved sale (all, or ``amount``). Interac refunds need the card inserted.
-
-	TODO(sandbox): confirm refund body fields (``fullRefund`` / ``amount``) and the refund id key
-	in the response. TODO(product): hook this to POS returns so the cashier refunds from the POS.
-	"""
+	"""Refund an Approved sale: all that is still refundable, or ``amount``. Interac needs the card inserted."""
 	assert_manager()
-	txn = frappe.get_doc("Clover Transaction", transaction)
-	_assert_reversible(txn)
-	amount = flt(amount, 2) if amount not in (None, "", 0) else None
-	if amount is not None and amount > flt(txn.amount, 2) + 0.005:
-		frappe.throw(_("Refund cannot exceed the original amount."))
-	return _reverse(txn, "Refund", amount)
+	sale = frappe.get_doc("Clover Transaction", transaction)
+	if amount in (None, "", 0, "0"):
+		cents = reversals.refundable_cents(sale)
+	else:
+		cents = cc.to_cents(flt(amount, 2))
+	name = reversals.queue_reversal(sale.name, "Refund", cents, sale.invoice_doctype, sale.invoice)
+	return {"status": sale.status, "message": _("Refund queued ({0}).").format(name), "reversal": name}
 
 
-def _assert_reversible(txn):
-	if txn.status != cc.STATUS_APPROVED or not txn.clover_payment_id:
-		frappe.throw(_("Only an Approved transaction with a Clover payment id can be voided or refunded."))
-
-
-def _reverse(txn, kind, amount):
-	device = frappe.get_doc("Clover Device", txn.clover_device)
-	client = CloverClient.from_device(device)
-	key = uuid.uuid4().hex
-	# Persist the key before the call, same rule as sales.
-	txn.db_set({"reversal_type": kind, "reversal_idempotency_key": key, "reversal_amount": amount or txn.amount}, commit=True)
-	try:
-		if kind == "Void":
-			resp = client.void(txn.clover_payment_id, key)
-		else:
-			resp = client.refund(txn.clover_payment_id, key, cc.to_cents(amount) if amount else None)
-	except CloverError as exc:
-		frappe.throw(_("{0} failed: {1}").format(kind, _friendly_error(exc, device)))
-
-	if 200 <= resp.status_code < 300:
-		_save(
-			txn,
-			status=cc.STATUS_VOIDED if kind == "Void" else cc.STATUS_REFUNDED,
-			reversal_id=resp.body.get("id") or "",
-			reversal_on=now_datetime(),
-			reversal_response_json=cc.dumps({"http_status": resp.status_code, "body": resp.body}),
-		)
-		return {"status": txn.status, "message": _("{0} completed.").format(kind)}
-
-	frappe.throw(
-		_("Clover refused the {0} (HTTP {1}): {2}").format(kind, resp.status_code, resp.body.get("message") or "")
-	)
+@frappe.whitelist(methods=["POST"])
+def retry_reversal(transaction):
+	"""Manager: retry a Failed refund/void (new key) or re-check an Unknown one (same key)."""
+	assert_manager()
+	return reversals.retry_reversal(transaction)

@@ -34,15 +34,28 @@ app_include_css = "/assets/clover_payment/css/pos_clover.css"
 # before_submit: a CLOVER payment must be covered by an approved Clover Transaction
 #   (unless the device allows manual key fallback). See clover_payment/events.py.
 # before_cancel: warn that cancelling does not refund the card.
+# on_submit: a RETURN invoice paid back to the card queues a Clover refund/void (never blocks the return).
 doc_events = {
 	"POS Invoice": {
 		"before_submit": "clover_payment.events.validate_clover_payment",
+		"on_submit": "clover_payment.events.refund_return_on_submit",
 		"before_cancel": "clover_payment.events.warn_on_cancel",
 	},
 	"Sales Invoice": {
 		"before_submit": "clover_payment.events.validate_clover_payment",
+		"on_submit": "clover_payment.events.refund_return_on_submit",
 		"before_cancel": "clover_payment.events.warn_on_cancel",
 	},
+}
+
+# ---------------------------------------------------------------------------------
+# Scheduler: renew Clover OAuth tokens that are about to expire (also renewed on use).
+# Refresh tokens are single-use, so this runs through a row-locked helper (oauth.py).
+# ---------------------------------------------------------------------------------
+scheduler_events = {
+	"cron": {
+		"*/10 * * * *": ["clover_payment.oauth.refresh_expiring_tokens"],
+	}
 }
 
 # ---------------------------------------------------------------------------------
