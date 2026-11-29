@@ -279,7 +279,7 @@ def test_authorize_and_callback():
 
 	# --- the whitelisted function itself is guest-accessible and rate limited
 	fn = frappe.get_attr("clover_payment.api.oauth_callback")
-	check("oauth_callback is whitelisted for guests", fn in frappe.allowed_guest_methods)
+	check("oauth_callback is whitelisted for guests", fn in frappe.guest_methods and frappe.allowed_http_methods_for_whitelisted_func.get(fn) == ["GET"])
 	return device
 
 
