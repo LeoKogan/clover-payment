@@ -5,6 +5,14 @@ Separate Frappe app: depends only on `frappe` and `erpnext`; no ERPNext core fil
 
 Status: **v0.2.0-test, TEST SITE ONLY** (crafted-pos.localhost). Not installed on production.
 
+#### Legal
+* [Privacy Policy](PRIVACY.md) — what the app stores on your ERPNext site and what it sends to Clover.
+* [Terms of Use](TERMS.md) — MIT license, no warranty, and your responsibilities (including your Clover agreement and PCI scope).
+
+Public copies (for the Clover listing):
+* https://github.com/LeoKogan/clover-payment/blob/main/PRIVACY.md
+* https://github.com/LeoKogan/clover-payment/blob/main/TERMS.md
+
 #### What it adds
 * **Clover Device** doctype: one terminal per POS Profile (stall). Environment, merchant id, device serial,
   RAID, access token (Password), timeout, manual-key fallback, and a **Test Connection** button.
