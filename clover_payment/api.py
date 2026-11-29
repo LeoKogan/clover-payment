@@ -16,6 +16,16 @@ terminal (up to ``timeout_seconds``). A web worker must not be tied up that long
 The worker queue must be running (``bench worker`` / supervisor). If it is not, the
 transaction stays ``Created`` and ``get_status`` reports a clear hint after 30 s.
 
+OAuth, refunds and voids (v0.2.0)
+---------------------------------
+* ``get_authorize_url`` / ``oauth_callback`` / ``refresh_tokens_now``: Clover OAuth v2 connect
+  flow and token renewal (logic in ``clover_payment.oauth``; the callback is the only guest endpoint).
+* ``void_transaction`` / ``refund_transaction`` / ``retry_reversal``: queue a reversal of an
+  Approved sale (logic in ``clover_payment.reversals``). POS returns call the same code from
+  ``events.refund_return_on_submit``. Reversals are logged as Clover Transaction rows of type
+  Void/Refund and are idempotent (stored body + key, replayed after a lost connection).
+* ``start_sale`` accepts an optional ``receipt_email`` (Clover emails the receipt).
+
 Idempotency / money safety
 --------------------------
 * The key is stored *before* any HTTP call. A timeout never leads to a second charge: the

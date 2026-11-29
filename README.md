@@ -3,7 +3,7 @@
 Route **ERPNext standard POS** card payments to **Clover** terminals (Canada, REST Pay Display via Clover Cloud).
 Separate Frappe app: depends only on `frappe` and `erpnext`; no ERPNext core files are edited.
 
-Status: **v0.1.1-test, TEST SITE ONLY** (crafted-pos.localhost). Not installed on production.
+Status: **v0.2.0-test, TEST SITE ONLY** (crafted-pos.localhost). Not installed on production.
 
 #### What it adds
 * **Clover Device** doctype: one terminal per POS Profile (stall). Environment, merchant id, device serial,
@@ -33,21 +33,52 @@ bench build --app clover_payment && bench --site crafted-pos.localhost clear-cac
 bench --site crafted-pos.localhost execute clover_payment.setup_test.setup_test_profile   # test sites only
 ```
 
-#### Unit tests
+#### Clover OAuth setup
+The app uses Clover's OAuth v2 high-trust flow, so each stall's device holds its own tokens.
+1. In the Clover developer dashboard, create the app (REST Pay Display enabled). Note its **App ID** and **App Secret**,
+   and its **Remote App ID (RAID)**.
+2. Set the app's **Site URL** to your ERPNext site's public https URL, e.g. `https://erp.example.com`.
+   The redirect URI this app sends is `<site url>/api/method/clover_payment.api.oauth_callback`; Clover only accepts a
+   redirect that is a sub-path of the registered Site URL. (Override it in Clover Settings only if the site sits behind a proxy
+   that changes the host.)
+3. In ERPNext open **Clover Settings** (System Manager only) and paste the App Secret (sandbox and/or production). It is stored
+   encrypted and never shown again. Do not put it in chat, tickets or git.
+4. Open the stall's **Clover Device**: set Environment, **App ID** (client id) and **RAID**, then save.
+5. Click **Connect to Clover**, sign in as the merchant owner and approve. You return to the device form with status
+   *Connected*; the Merchant ID is filled if it was blank.
+6. Tokens renew by themselves (before use, and every 10 minutes from the scheduler), so **the bench scheduler and workers must
+   be running**. If the status shows *Reconnect needed* (refresh token expired or revoked), click **Connect to Clover** again.
+   **Renew Tokens Now** forces a refresh.
+
+#### Receipts, returns and refunds
+* The POS shows an optional receipt-email box (prefilled from the invoice contact). Leave it blank to use the terminal receipt screen.
+* Submitting a **return** POS Invoice (or a return Sales Invoice made from a POS sale) against a Clover-paid invoice queues a
+  Clover **void** (full amount, same unsettled sale, inside the void window) or **refund** (partial, or too late to void),
+  and records a *Clover Transaction* of type Void / Refund. It never blocks the till; if Clover cannot be reached the row
+  stays *Unknown* and is replayed with the same idempotency key (no double refund). Use **Retry** on the row if it Failed.
+* Interac refunds need the customer's card on the terminal (Clover rule). Canada supports sales only (no pre-auth / tip adjust).
+* Cash or non-Clover returns are left alone.
+
+#### Tests
 ```bash
-env/bin/python -m unittest clover_payment.tests.test_clover_client -v
+env/bin/python -m unittest clover_payment.tests.test_clover_client -v          # pure unit tests, no site needed
+bench --site crafted-pos.localhost execute clover_payment.tests.smoke_v020.run  # device-free smoke test
 ```
+The smoke test refuses to run unless the site ends in `.localhost`. It uses a fake Clover, a temporary device on the
+`GLWH - POS` profile and fake secrets, and removes everything afterwards.
 
 #### Layout
 ```
 clover_payment/
   clover_client.py        # Clover REST Pay Display HTTP client + response interpretation (no frappe import)
+  oauth.py                # OAuth connect/callback, token storage, locked refresh, scheduler job
+  reversals.py            # void/refund queueing, POS-return planning, replay-safe reversal job
   api.py                  # whitelisted methods + background sale job
-  events.py               # before_submit guard, before_cancel warning
+  events.py               # before_submit guard, before_cancel warning, refund-on-return
   utils.py                # shared helpers
   setup_test.py           # TEST-SITE-ONLY profile/account setup
   hooks.py                # page_js, app_include_css, doc_events, fixtures
-  clover_payment/doctype/ # Clover Device, Clover Transaction
+  clover_payment/doctype/ # Clover Device, Clover Transaction, Clover Settings
   clover_payment/workspace/ + sidebar/   # menu entry (+ add_to_apps_screen in hooks.py)
   fixtures/custom_field.json  # clover_* fields on the POS payment row
   public/js/pos_clover.js, public/css/pos_clover.css
@@ -55,4 +86,5 @@ clover_payment/
 ```
 
 #### Known TODOs (need a real Clover sandbox to confirm)
-See `TODO(sandbox)` comments in `clover_client.py` and `api.py`. Summary in the hand-off notes.
+See `TODO(sandbox)` comments in `clover_client.py` and `api.py` (refund timeout header, refund response field names, receipt on refund).
+Release history: `CHANGELOG.md`.
