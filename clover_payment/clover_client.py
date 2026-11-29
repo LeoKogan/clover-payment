@@ -60,6 +60,7 @@ STATUS_CANCELLED = "Cancelled"
 STATUS_FAILED = "Failed"  # Rejected / never reached the card flow: NOT charged.
 STATUS_UNKNOWN = "Unknown"  # Request was sent, outcome not known: MAY be charged.
 STATUS_VOIDED = "Voided"
+STATUS_PARTIALLY_REFUNDED = "Partially Refunded"
 STATUS_REFUNDED = "Refunded"
 
 
@@ -127,11 +128,16 @@ def _find_first(obj, keys):
 	return None
 
 
-def interpret_payment_response(status_code: int, body: dict | None) -> PaymentResult:
+def interpret_payment_response(status_code: int, body: dict | None, replay: bool = False) -> PaymentResult:
 	"""Map a REST Pay Display *sale* response to one of our statuses.
 
 	The mapping is intentionally conservative: anything we cannot positively
 	classify becomes ``Unknown`` (never ``Approved``, never silently ``Failed``).
+
+	``replay=True`` means this answers a re-send of an earlier request with the same idempotency
+	key. The first attempt may already have charged the card, so a rejection of the *replay*
+	(e.g. HTTP 409 "request with this key is in progress", or a token revoked since) says nothing
+	about the original and must stay ``Unknown``, never ``Failed``.
 
 	TODO(sandbox): confirm the exact success/decline shape on a real device. The
 	documented success body looks like ``{"id", "amount", "paid": true,
@@ -157,9 +163,18 @@ def interpret_payment_response(status_code: int, body: dict | None) -> PaymentRe
 		card_last4=str(last4) if last4 else None,
 	)
 
-	# Customer / cashier cancelled on the device.
-	if status_code == 209 or "cancel" in message.lower():
+	# Customer / cashier cancelled on the device. A "cancel" message is only trusted on a definite
+	# (non-5xx, non-429) answer that does not say the payment was made; a 5xx stays Unknown below.
+	if status_code == 209:
 		return PaymentResult(STATUS_CANCELLED, message or "Payment cancelled on the terminal.", **common)
+	if (
+		"cancel" in message.lower()
+		and status_code < 500
+		and status_code != 429
+		and body.get("paid") is not True
+		and not (replay and status_code == 409)  # 409 on replay = key still in use, not a cancel
+	):
+		return PaymentResult(STATUS_CANCELLED, message, **common)
 
 	if status_code in (200, 201):
 		outcome_type = str(outcome.get("type") or "").lower()
@@ -174,6 +189,13 @@ def interpret_payment_response(status_code: int, body: dict | None) -> PaymentRe
 
 	if status_code == 402:
 		return PaymentResult(STATUS_DECLINED, message or "Card declined.", **common)
+
+	if replay and 400 <= status_code < 500:
+		return PaymentResult(
+			STATUS_UNKNOWN,
+			message or f"Clover rejected the status check (HTTP {status_code}); the original payment is still not known.",
+			**common,
+		)
 
 	if status_code in (400, 401, 403, 404, 409, 422):
 		# Clover rejected the request itself (bad token, bad device id, duplicate

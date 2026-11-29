@@ -33,9 +33,11 @@
   "reversal_section",
   "reversal_type",
   "reversal_amount",
+  "refunded_amount",
   "reversal_id",
   "column_break_rev",
   "reversal_idempotency_key",
+  "reversal_pending",
   "reversal_on",
   "reversal_response_json",
   "raw_section",
@@ -86,7 +88,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Created\nWaiting on Terminal\nApproved\nDeclined\nCancelled\nFailed\nUnknown\nVoided\nRefunded",
+   "options": "Created\nWaiting on Terminal\nApproved\nDeclined\nCancelled\nFailed\nUnknown\nVoided\nPartially Refunded\nRefunded",
    "read_only": 1,
    "reqd": 1
   },
@@ -216,6 +218,14 @@
    "read_only": 1
   },
   {
+   "description": "Total refunded so far across all refunds.",
+   "fieldname": "refunded_amount",
+   "fieldtype": "Currency",
+   "label": "Refunded Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
    "fieldname": "reversal_id",
    "fieldtype": "Data",
    "label": "Clover Refund/Void ID",
@@ -229,6 +239,13 @@
    "fieldname": "reversal_idempotency_key",
    "fieldtype": "Data",
    "label": "Reversal Idempotency Key",
+   "read_only": 1
+  },
+  {
+   "description": "A void/refund was sent but its outcome is not confirmed. Repeating it re-sends the same request and key.",
+   "fieldname": "reversal_pending",
+   "fieldtype": "Check",
+   "label": "Reversal Unconfirmed",
    "read_only": 1
   },
   {
@@ -269,7 +286,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-28 13:00:00.000000",
+ "modified": "2026-11-29 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Clover Payment",
  "name": "Clover Transaction",

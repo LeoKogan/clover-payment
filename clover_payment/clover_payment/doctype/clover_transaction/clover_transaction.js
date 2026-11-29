@@ -1,8 +1,6 @@
 // Clover Transaction form: status colour and manager actions.
 // All buttons call whitelisted server methods; the server re-checks roles and state.
 
-const CLOVER_UNRESOLVED = ["Created", "Waiting on Terminal", "Unknown"];
-
 frappe.ui.form.on("Clover Transaction", {
 	refresh(frm) {
 		const colours = {
@@ -12,17 +10,32 @@ frappe.ui.form.on("Clover Transaction", {
 			Cancelled: "grey",
 			Unknown: "orange",
 			Voided: "grey",
+			"Partially Refunded": "purple",
 			Refunded: "purple",
 		};
 		frm.page.set_indicator(__(frm.doc.status), colours[frm.doc.status] || "blue");
 
 		if (frm.is_new()) return;
 
-		if (CLOVER_UNRESOLVED.includes(frm.doc.status)) {
+		if (frm.doc.reversal_pending) {
+			frm.dashboard.set_headline_alert(
+				__("A {0} of {1} was sent but not confirmed. Press {0} again with the same amount to check; it re-sends the same request.", [
+					__(frm.doc.reversal_type),
+					format_currency(frm.doc.reversal_amount, frm.doc.currency),
+				]),
+				"orange"
+			);
+		}
+
+		// Check status replays the sale, so only once the original request has ended (Unknown).
+		if (frm.doc.status === "Unknown") {
 			frm.add_custom_button(__("Check status"), () =>
 				clover_txn_call(frm, "recheck_transaction", {}, __("Asking Clover again...")),
 				__("Actions")
 			);
+		}
+		// Not while Waiting on Terminal: the customer could still be paying.
+		if (["Created", "Unknown"].includes(frm.doc.status)) {
 			frm.add_custom_button(__("Mark as not charged"), () => {
 				frappe.prompt(
 					{
@@ -38,19 +51,22 @@ frappe.ui.form.on("Clover Transaction", {
 			}, __("Actions"));
 		}
 
-		if (frm.doc.status === "Approved") {
+		if (frm.doc.status === "Approved" && !flt(frm.doc.refunded_amount)) {
 			frm.add_custom_button(__("Void"), () => {
 				frappe.confirm(
 					__("Void this payment? Clover only allows a void shortly after the sale (about 25 minutes); later it becomes a refund."),
 					() => clover_txn_call(frm, "void_transaction", {})
 				);
 			}, __("Actions"));
+		}
+
+		if (["Approved", "Partially Refunded"].includes(frm.doc.status)) {
 			frm.add_custom_button(__("Refund"), () => {
 				frappe.prompt(
 					{
 						fieldname: "amount",
 						fieldtype: "Currency",
-						label: __("Refund amount (leave empty for the full amount)"),
+						label: __("Refund amount (leave empty for everything that is left)"),
 					},
 					(v) => clover_txn_call(frm, "refund_transaction", { amount: v.amount || null }),
 					__("Refund on Clover"),

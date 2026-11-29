@@ -216,6 +216,10 @@ def start_sale(pos_profile, invoice_doctype, invoice, amount):
 	if amount <= 0:
 		frappe.throw(_("Enter an amount greater than zero."))
 
+	# Lock the invoice row so two clicks (or two tabs) cannot both pass the "nothing in flight"
+	# check below and start two sales on the same invoice. Held until this request commits.
+	frappe.db.get_value(invoice_doctype, invoice, "name", for_update=True)
+
 	existing = get_clover_transactions(invoice_doctype, invoice)
 	blocking = [t for t in existing if t.status in UNRESOLVED_STATUSES]
 	if blocking:
@@ -267,27 +271,36 @@ def start_sale(pos_profile, invoice_doctype, invoice, amount):
 	frappe.enqueue(
 		"clover_payment.api.run_sale",
 		queue="long",
-		timeout=cint(device.timeout_seconds) + 120,
+		timeout=_job_timeout(device.timeout_seconds),
 		enqueue_after_commit=True,
 		transaction=txn.name,
 	)
 	return {"transaction": txn.name, "status": txn.status}
 
 
+def _job_timeout(timeout_seconds):
+	"""RQ job limit: must outlast ping (10 s connect + 20 s read) + sale (10 s + timeout + 20 s)."""
+	return (cint(timeout_seconds) or 120) + 120
+
+
+# Statuses in which the sale request is (or may be) on its way to / at Clover.
+IN_FLIGHT = (cc.STATUS_WAITING, cc.STATUS_UNKNOWN)
+
+
 def run_sale(transaction, replay=False):
 	"""Background job: talk to Clover and store the outcome. Not whitelisted.
 
 	``replay=True`` re-sends the *stored* request with the *stored* key to find out what happened
-	to a sale whose connection dropped (Clover returns the finished payment, or the in-progress one).
-	"""
-	allowed = (cc.STATUS_WAITING, cc.STATUS_UNKNOWN) if replay else (cc.STATUS_CREATED,)
-	# Row lock so two workers (or the stall watchdog) cannot both start the same transaction.
-	status = frappe.db.get_value("Clover Transaction", transaction, "status", for_update=True)
-	if status not in allowed:
-		frappe.db.rollback()
-		return
+	to a sale whose outcome is Unknown (Clover returns the finished payment, or the in-progress one).
 
+	Every status change goes through ``_save_if``: if a cancel, the stall watchdog, a manager or a
+	second replay changed the status first, this job stops instead of overwriting it. No row lock is
+	held while talking to Clover.
+	"""
+	allowed = (cc.STATUS_UNKNOWN,) if replay else (cc.STATUS_CREATED,)
 	txn = frappe.get_doc("Clover Transaction", transaction)
+	if txn.status not in allowed:
+		return
 	device = frappe.get_doc("Clover Device", txn.clover_device)
 
 	try:
@@ -295,10 +308,17 @@ def run_sale(transaction, replay=False):
 		client.ping()  # cheap pre-flight so an offline terminal fails fast and clearly
 	except CloverError as exc:
 		if replay:
-			_save(txn, status_message=_("Still cannot reach Clover: {0}").format(_friendly_error(exc, device)))
-		else:
-			_save(
+			_save_if(
 				txn,
+				allowed,
+				status_message=_("Still cannot reach Clover, the result is still unknown. {0}").format(
+					_friendly_error(exc, device)
+				),
+			)
+		else:
+			_save_if(
+				txn,
+				allowed,
 				status=cc.STATUS_FAILED,
 				status_message=_("Terminal not reachable, nothing was charged. {0}").format(
 					_friendly_error(exc, device)
@@ -307,36 +327,43 @@ def run_sale(transaction, replay=False):
 			)
 		return
 
-	_save(
+	# Claim the transaction. If it was cancelled / failed by the watchdog / claimed by another replay
+	# while we were pinging, nothing is sent.
+	if not _save_if(
 		txn,
+		allowed,
 		status=cc.STATUS_WAITING,
 		sent_on=now_datetime(),
 		status_message=_("Waiting for the customer to pay on the Clover terminal."),
-	)
+	):
+		return
 
 	try:
 		resp = client.sale(json.loads(txn.request_json), txn.idempotency_key)
 	except CloverError as exc:
-		if exc.request_sent:
-			# Connection dropped after sending. The customer MAY have been charged.
-			_save(
+		if exc.request_sent or replay:
+			# Sent and then lost, or a replay that could not be sent: the ORIGINAL sale may have
+			# charged the card, so this must stay Unknown, never Failed.
+			_save_if(
 				txn,
+				IN_FLIGHT,
 				status=cc.STATUS_UNKNOWN,
 				status_message=_(
-					"Lost the connection to Clover after the payment was sent. The card may have been charged. "
+					"Lost the connection to Clover. The card may have been charged. "
 					"Do not charge again. Use 'Check status'."
 				),
 			)
 		else:
-			_save(
+			_save_if(
 				txn,
+				IN_FLIGHT,
 				status=cc.STATUS_FAILED,
 				status_message=_("Could not reach Clover, nothing was charged."),
 				completed_on=now_datetime(),
 			)
 		return
 
-	_apply_result(txn, cc.interpret_payment_response(resp.status_code, resp.body), resp)
+	_apply_result(txn, cc.interpret_payment_response(resp.status_code, resp.body, replay=replay), resp)
 
 
 def _apply_result(txn, result, resp):
@@ -355,12 +382,38 @@ def _apply_result(txn, result, resp):
 		values["card_last4"] = result.card_last4
 	if result.status != cc.STATUS_UNKNOWN:
 		values["completed_on"] = now_datetime()
-	_save(txn, **values)
+
+	allowed = IN_FLIGHT
+	if result.status == cc.STATUS_APPROVED:
+		# Clover saying the card WAS charged beats an earlier local guess (a manager's "not charged"
+		# after an Unknown, etc.). Recording it is what lets someone see and refund it.
+		allowed = (*IN_FLIGHT, cc.STATUS_FAILED, cc.STATUS_CANCELLED)
+		current = frappe.db.get_value("Clover Transaction", txn.name, "status")
+		if current in (cc.STATUS_FAILED, cc.STATUS_CANCELLED):
+			values["status_message"] = _(
+				"Approved by Clover AFTER this was recorded as {0}. The customer WAS charged: check the "
+				"invoice for a second payment and refund if needed."
+			).format(current)
+	_save_if(txn, allowed, **values)
 
 
 def _save(txn, **values):
 	"""Persist fields on the transaction and commit so the polling browser sees them immediately."""
 	txn.db_set(values, commit=True)
+
+
+def _save_if(txn, allowed_statuses, **values):
+	"""Like ``_save``, but only if the stored status is still one of ``allowed_statuses``.
+
+	Locks the row, re-reads the status and compares, so concurrent writers (worker, replay, cancel,
+	watchdog, manager) cannot overwrite each other's result. Returns True if the values were written.
+	"""
+	current = frappe.db.get_value("Clover Transaction", txn.name, "status", for_update=True)
+	if current not in allowed_statuses:
+		frappe.db.rollback()
+		return False
+	_save(txn, **values)
+	return True
 
 
 @frappe.whitelist(methods=["POST"])
@@ -373,23 +426,23 @@ def get_status(transaction):
 	if txn.status == cc.STATUS_CREATED:
 		age = time_diff_in_seconds(now_datetime(), txn.creation)
 		if age > QUEUE_STALL_FAIL_SECONDS:
-			# No worker ever started it, so nothing was sent to Clover. Safe to fail.
-			frappe.db.get_value("Clover Transaction", txn.name, "status", for_update=True)
-			if frappe.db.get_value("Clover Transaction", txn.name, "status") == cc.STATUS_CREATED:
-				_save(
-					txn,
-					status=cc.STATUS_FAILED,
-					status_message=_("The payment was never started (background worker not running). Nothing was charged."),
-					completed_on=now_datetime(),
-				)
+			# No worker sent it. If a worker is pinging right now, it will see Failed and not send.
+			_save_if(
+				txn,
+				(cc.STATUS_CREATED,),
+				status=cc.STATUS_FAILED,
+				status_message=_("The payment was never started (background worker not running). Nothing was charged."),
+				completed_on=now_datetime(),
+			)
 		elif age > QUEUE_STALL_HINT_SECONDS:
 			hint = _("Still queued. If this does not start, the background worker may not be running.")
 
 	elif txn.status == cc.STATUS_WAITING and txn.sent_on:
 		if time_diff_in_seconds(now_datetime(), txn.sent_on) > device_timeout + WAITING_GRACE_SECONDS:
 			# The sale call should have returned by now. Treat as unknown (it MAY have been charged).
-			_save(
+			_save_if(
 				txn,
+				(cc.STATUS_WAITING,),
 				status=cc.STATUS_UNKNOWN,
 				status_message=_("No answer from Clover within the timeout. The card may have been charged."),
 			)
@@ -413,13 +466,21 @@ def get_status(transaction):
 def cancel_sale(transaction):
 	"""Cancel the in-flight sale on the terminal (cashier pressed Cancel)."""
 	txn = _get_txn_for_pos_user(transaction)
-	if txn.status not in (cc.STATUS_CREATED, cc.STATUS_WAITING):
-		return {"status": txn.status, "message": _("Nothing to cancel.")}
 
 	if txn.status == cc.STATUS_CREATED:
-		# Not sent yet: just stop it. run_sale only starts transactions that are still "Created".
-		_save(txn, status=cc.STATUS_CANCELLED, status_message=_("Cancelled before it was sent."), completed_on=now_datetime())
-		return {"status": cc.STATUS_CANCELLED, "message": txn.status_message}
+		# Not sent yet: just stop it. run_sale only sends if it can move the status off "Created".
+		if _save_if(
+			txn,
+			(cc.STATUS_CREATED,),
+			status=cc.STATUS_CANCELLED,
+			status_message=_("Cancelled before it was sent."),
+			completed_on=now_datetime(),
+		):
+			return {"status": cc.STATUS_CANCELLED, "message": _("Cancelled before it was sent.")}
+		txn.reload()  # the worker claimed it first: fall through and cancel on the terminal
+
+	if txn.status != cc.STATUS_WAITING:
+		return {"status": txn.status, "message": _("Nothing to cancel.")}
 
 	device = frappe.get_doc("Clover Device", txn.clover_device)
 	txn.db_set("cancel_requested", 1, commit=True)
@@ -433,14 +494,20 @@ def cancel_sale(transaction):
 
 @frappe.whitelist(methods=["POST"])
 def recheck_transaction(transaction):
-	"""Replay the stored sale (same body + same key) to learn the real outcome of an Unknown sale."""
+	"""Replay the stored sale (same body + same key) to learn the real outcome of an Unknown sale.
+
+	Only from Unknown: while a sale is Waiting, the original request is still running and a replay
+	would race it.
+	"""
 	txn = _get_txn_for_pos_user(transaction)
-	if txn.status not in (cc.STATUS_WAITING, cc.STATUS_UNKNOWN):
-		return {"status": txn.status}
+	if txn.status != cc.STATUS_UNKNOWN:
+		message = _("Still waiting on the terminal.") if txn.status == cc.STATUS_WAITING else ""
+		return {"status": txn.status, "message": message}
+	device_timeout = frappe.db.get_value("Clover Device", txn.clover_device, "timeout_seconds")
 	frappe.enqueue(
 		"clover_payment.api.run_sale",
 		queue="long",
-		timeout=120,
+		timeout=_job_timeout(device_timeout),
 		enqueue_after_commit=True,
 		transaction=txn.name,
 		replay=True,
@@ -450,19 +517,30 @@ def recheck_transaction(transaction):
 
 @frappe.whitelist(methods=["POST"])
 def mark_not_charged(transaction, reason):
-	"""Manager override: after checking the Clover dashboard that the customer was NOT charged."""
+	"""Manager override: after checking the Clover dashboard that the customer was NOT charged.
+
+	Not allowed while the sale is Waiting on the terminal: the customer could still pay.
+	"""
 	assert_manager()
 	if not (reason or "").strip():
 		frappe.throw(_("Please say how you confirmed the customer was not charged."))
 	txn = frappe.get_doc("Clover Transaction", transaction)
-	if txn.status not in UNRESOLVED_STATUSES:
-		frappe.throw(_("Only an unresolved transaction can be marked as not charged."))
-	_save(
+	allowed = (cc.STATUS_CREATED, cc.STATUS_UNKNOWN)
+	if txn.status not in allowed:
+		frappe.throw(
+			_(
+				"Only an Unknown (or never started) transaction can be marked as not charged. A sale that is "
+				"still waiting on the terminal must finish or time out first."
+			)
+		)
+	if not _save_if(
 		txn,
+		allowed,
 		status=cc.STATUS_FAILED,
 		status_message=_("Marked as NOT charged by {0}: {1}").format(frappe.session.user, reason.strip()),
 		completed_on=now_datetime(),
-	)
+	):
+		frappe.throw(_("The transaction changed while you were confirming. Reload it and check again."))
 	return {"status": cc.STATUS_FAILED}
 
 
@@ -487,56 +565,130 @@ def void_transaction(transaction):
 	refund as documented. Success here = any 2xx answer.
 	"""
 	assert_manager()
-	txn = frappe.get_doc("Clover Transaction", transaction)
-	_assert_reversible(txn)
-	return _reverse(txn, "Void", None)
+	return _reverse(transaction, "Void", None)
 
 
 @frappe.whitelist(methods=["POST"])
 def refund_transaction(transaction, amount=None):
-	"""Refund an Approved sale (all, or ``amount``). Interac refunds need the card inserted.
+	"""Refund an Approved sale (everything that is left, or ``amount``). Interac refunds need the card inserted.
 
 	TODO(sandbox): confirm refund body fields (``fullRefund`` / ``amount``) and the refund id key
 	in the response. TODO(product): hook this to POS returns so the cashier refunds from the POS.
 	"""
 	assert_manager()
+	if amount in (None, ""):
+		amount = None
+	else:
+		amount = flt(amount, 2)
+		if amount <= 0:
+			frappe.throw(_("Enter a refund amount greater than zero, or leave it empty to refund everything that is left."))
+	return _reverse(transaction, "Refund", amount)
+
+
+def _money(value):
+	return frappe.format_value(value, {"fieldtype": "Currency"})
+
+
+def _reverse(transaction, kind, amount):
+	"""Send a void/refund with an idempotency key that is persisted first and REUSED until resolved.
+
+	If a previous attempt was sent but its outcome was lost (timeout, 5xx), ``reversal_pending`` stays
+	set and pressing the button again re-sends the same request with the same key, so Clover reports
+	the original outcome instead of reversing twice.
+	"""
+	# Row lock: two clicks must not both decide "no reversal pending" and mint two keys.
+	frappe.db.get_value("Clover Transaction", transaction, "name", for_update=True)
 	txn = frappe.get_doc("Clover Transaction", transaction)
-	_assert_reversible(txn)
-	amount = flt(amount, 2) if amount not in (None, "", 0) else None
-	if amount is not None and amount > flt(txn.amount, 2) + 0.005:
-		frappe.throw(_("Refund cannot exceed the original amount."))
-	return _reverse(txn, "Refund", amount)
+	total = flt(txn.amount, 2)
+	refunded = flt(txn.refunded_amount, 2)
+	remaining = flt(total - refunded, 2)
 
+	if not txn.clover_payment_id:
+		frappe.throw(_("This transaction has no Clover payment id, so it cannot be voided or refunded."))
+	if kind == "Void":
+		if txn.status != cc.STATUS_APPROVED or refunded > 0:
+			frappe.throw(_("Only an Approved transaction that has not been refunded can be voided."))
+		amount = total
+	else:
+		if txn.status not in (cc.STATUS_APPROVED, cc.STATUS_PARTIALLY_REFUNDED):
+			frappe.throw(_("Only an Approved or Partially Refunded transaction can be refunded."))
+		if amount is None:
+			amount = remaining
+		if amount > remaining + 0.005:
+			frappe.throw(_("Refund cannot exceed what is left on this payment ({0}).").format(_money(remaining)))
 
-def _assert_reversible(txn):
-	if txn.status != cc.STATUS_APPROVED or not txn.clover_payment_id:
-		frappe.throw(_("Only an Approved transaction with a Clover payment id can be voided or refunded."))
-
-
-def _reverse(txn, kind, amount):
 	device = frappe.get_doc("Clover Device", txn.clover_device)
-	client = CloverClient.from_device(device)
-	key = uuid.uuid4().hex
-	# Persist the key before the call, same rule as sales.
-	txn.db_set({"reversal_type": kind, "reversal_idempotency_key": key, "reversal_amount": amount or txn.amount}, commit=True)
+	try:
+		client = CloverClient.from_device(device)
+	except CloverError as exc:
+		frappe.throw(_("{0} failed, nothing was sent: {1}").format(kind, _friendly_error(exc, device)))
+
+	if cint(txn.reversal_pending):
+		if txn.reversal_type != kind or abs(flt(txn.reversal_amount) - amount) > 0.005:
+			frappe.throw(
+				_(
+					"A {0} of {1} was sent earlier and its result is not confirmed. Repeat that {0} with the "
+					"same amount first; it re-sends the same request so nothing is reversed twice."
+				).format(_(txn.reversal_type), _money(txn.reversal_amount))
+			)
+		key = txn.reversal_idempotency_key
+	else:
+		key = uuid.uuid4().hex
+		# Persist the key before the call, same rule as sales.
+		txn.db_set(
+			{"reversal_type": kind, "reversal_idempotency_key": key, "reversal_amount": amount, "reversal_pending": 1},
+			commit=True,
+		)
+
 	try:
 		if kind == "Void":
 			resp = client.void(txn.clover_payment_id, key)
 		else:
-			resp = client.refund(txn.clover_payment_id, key, cc.to_cents(amount) if amount else None)
+			# First refund of the whole amount: fullRefund. Otherwise an explicit amount. Both are
+			# fixed by (amount, refunded), which cannot change while this attempt is pending.
+			full = refunded <= 0.004 and abs(amount - total) <= 0.005
+			resp = client.refund(txn.clover_payment_id, key, None if full else cc.to_cents(amount))
 	except CloverError as exc:
-		frappe.throw(_("{0} failed: {1}").format(kind, _friendly_error(exc, device)))
-
-	if 200 <= resp.status_code < 300:
-		_save(
-			txn,
-			status=cc.STATUS_VOIDED if kind == "Void" else cc.STATUS_REFUNDED,
-			reversal_id=resp.body.get("id") or "",
-			reversal_on=now_datetime(),
-			reversal_response_json=cc.dumps({"http_status": resp.status_code, "body": resp.body}),
+		if not exc.request_sent:
+			txn.db_set("reversal_pending", 0, commit=True)
+			frappe.throw(_("{0} failed, nothing was sent: {1}").format(kind, _friendly_error(exc, device)))
+		frappe.throw(
+			_(
+				"{0} result not confirmed ({1}). It MAY have gone through. Press {0} again with the same amount: "
+				"the same request is re-sent and Clover reports what happened, without reversing twice."
+			).format(kind, _friendly_error(exc, device))
 		)
-		return {"status": txn.status, "message": _("{0} completed.").format(kind)}
 
+	response_json = cc.dumps({"http_status": resp.status_code, "body": resp.body})
+	if 200 <= resp.status_code < 300:
+		values = {
+			"reversal_pending": 0,
+			"reversal_id": resp.body.get("id") or "",
+			"reversal_on": now_datetime(),
+			"reversal_response_json": response_json,
+		}
+		if kind == "Void":
+			values["status"] = cc.STATUS_VOIDED
+		else:
+			new_refunded = flt(refunded + amount, 2)
+			values["refunded_amount"] = new_refunded
+			values["status"] = (
+				cc.STATUS_REFUNDED if new_refunded >= total - 0.005 else cc.STATUS_PARTIALLY_REFUNDED
+			)
+		_save(txn, **values)
+		return {"status": values["status"], "message": _("{0} completed.").format(kind)}
+
+	if resp.status_code >= 500 or resp.status_code in (409, 429):
+		# May have been processed, or an earlier attempt with this key is still running: keep the key.
+		txn.db_set("reversal_response_json", response_json, commit=True)
+		frappe.throw(
+			_(
+				"Clover did not confirm the {0} (HTTP {1}). It MAY have gone through. Press {0} again with the "
+				"same amount to check; the same request is re-sent."
+			).format(kind, resp.status_code)
+		)
+
+	txn.db_set({"reversal_pending": 0, "reversal_response_json": response_json}, commit=True)
 	frappe.throw(
 		_("Clover refused the {0} (HTTP {1}): {2}").format(kind, resp.status_code, resp.body.get("message") or "")
 	)

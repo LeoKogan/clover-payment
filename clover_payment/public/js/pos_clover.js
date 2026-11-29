@@ -30,7 +30,10 @@
 	const API = "clover_payment.api.";
 	const POLL_MS = 2000;
 	const CONFIG_TTL_MS = 60 * 1000;
-	const FINAL_STATUSES = ["Approved", "Declined", "Cancelled", "Failed", "Voided", "Refunded"];
+	const FINAL_STATUSES = ["Approved", "Declined", "Cancelled", "Failed", "Voided", "Partially Refunded", "Refunded"];
+	const NOT_CHARGED_STATUSES = ["Declined", "Cancelled", "Failed"];
+	// After "Check status", how long to keep polling while the replay job has not picked it up yet.
+	const RECHECK_WAIT_MS = 30 * 1000;
 
 	// pos_profile -> {at, promise}. Config holds no secrets (see api.get_device_config).
 	const config_cache = {};
@@ -43,7 +46,11 @@
 		const promise = frappe
 			.call({ method: API + "get_device_config", args: { pos_profile }, type: "POST" })
 			.then((r) => r.message || null)
-			.catch(() => null);
+			.catch(() => {
+				// Do not cache a failed lookup: a network blip would hide the button for a minute.
+				delete config_cache[pos_profile];
+				return null;
+			});
 		config_cache[pos_profile] = { at: Date.now(), promise };
 		return promise;
 	}
@@ -104,7 +111,10 @@
 					<div class="clover-pay-hint text-muted"></div>
 				</div>`);
 			$payment.find(".submit-order-btn").before($bar);
-			$bar.find(".clover-charge-btn").on("click", () => on_charge_click(frm, cfg));
+			// Re-read the config at click time (cached), not the one from when the bar was first drawn.
+			$bar.find(".clover-charge-btn").on("click", async () =>
+				on_charge_click(frm, await fetch_config(frm.doc.pos_profile), $bar.find(".clover-charge-btn"))
+			);
 		}
 
 		const $btn = $bar.find(".clover-charge-btn");
@@ -126,7 +136,13 @@
 		);
 	}
 
-	async function on_charge_click(frm, cfg) {
+	let charging = false;
+
+	async function on_charge_click(frm, cfg, $btn) {
+		// One sale at a time: ignore double clicks while start_sale is in flight.
+		if (charging || !cfg || !cfg.enabled) {
+			return;
+		}
 		const row = clover_row(frm, cfg);
 		if (!row) {
 			return;
@@ -141,11 +157,14 @@
 			return;
 		}
 
-		// Put the amount on the CLOVER row so ERPNext's totals show it while the customer pays.
-		await frappe.model.set_value(row.doctype, row.name, "amount", amount);
+		charging = true;
+		$btn && $btn.prop("disabled", true);
 
 		let started;
 		try {
+			// Put the amount on the CLOVER row so ERPNext's totals show it while the customer pays.
+			// (Cleared again if the card is declined / cancelled / fails, see clear_payment_row.)
+			await frappe.model.set_value(row.doctype, row.name, "amount", amount);
 			const r = await frappe.call({
 				method: API + "start_sale",
 				args: {
@@ -159,7 +178,11 @@
 			started = r.message;
 		} catch (e) {
 			// frappe.call already shows the server's message (e.g. "terminal not configured").
+			await clear_payment_row(frm, cfg);
+			render_bar(frm);
 			return;
+		} finally {
+			charging = false;
 		}
 		open_terminal_dialog(frm, cfg, started.transaction, amount);
 	}
@@ -176,6 +199,7 @@
 		const $body = dialog.fields_dict.body.$wrapper;
 		let timer = null;
 		let polling = false;
+		let recheck_until = 0; // while > now, keep polling an "Unknown" (the replay job is starting)
 
 		function stop() {
 			if (timer) {
@@ -227,7 +251,13 @@
 			});
 			$body.find(".clover-act-recheck").on("click", async () => {
 				$body.find(".clover-act-recheck").prop("disabled", true);
-				await frappe.call({ method: API + "recheck_transaction", args: { transaction: txn_name }, type: "POST" });
+				try {
+					await frappe.call({ method: API + "recheck_transaction", args: { transaction: txn_name }, type: "POST" });
+				} catch (e) {
+					$body.find(".clover-act-recheck").prop("disabled", false);
+					return;
+				}
+				recheck_until = Date.now() + RECHECK_WAIT_MS;
 				start_polling();
 			});
 		}
@@ -247,8 +277,16 @@
 					setTimeout(close, 1200);
 				} else if (FINAL_STATUSES.includes(s.status)) {
 					stop();
+					if (NOT_CHARGED_STATUSES.includes(s.status)) {
+						// Nothing was charged: do not leave the amount on the CLOVER row.
+						await clear_payment_row(frm, cfg);
+					}
 				} else if (s.status === "Unknown") {
-					stop(); // wait for the cashier to press Check status
+					if (Date.now() >= recheck_until) {
+						stop(); // wait for the cashier to press Check status
+					}
+				} else {
+					recheck_until = 0; // the replay has started (Waiting): normal polling from here
 				}
 			} catch (e) {
 				// Network blip in the browser: keep polling; the server job is unaffected.
@@ -266,6 +304,15 @@
 		view({ status: "Waiting on Terminal", amount, message: __("Ask the customer to tap, insert or swipe their card.") });
 		dialog.show();
 		start_polling();
+	}
+
+	/** Remove the amount put on the CLOVER row for a charge that did not happen. */
+	async function clear_payment_row(frm, cfg) {
+		const row = clover_row(frm, cfg);
+		if (!row || row.clover_transaction) {
+			return; // an earlier approved charge owns this row; leave it alone
+		}
+		await frappe.model.set_value(row.doctype, row.name, "amount", 0);
 	}
 
 	/** Copy the approved result onto the CLOVER payment row (the server stamps it again on submit). */

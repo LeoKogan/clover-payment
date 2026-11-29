@@ -11,6 +11,7 @@ frappe.listview_settings["Clover Transaction"] = {
 			"Waiting on Terminal": "blue",
 			Created: "blue",
 			Voided: "grey",
+			"Partially Refunded": "purple",
 			Refunded: "purple",
 		};
 		return [__(doc.status), colours[doc.status] || "grey", "status,=," + doc.status];

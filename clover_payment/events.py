@@ -10,8 +10,18 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from clover_payment.clover_client import STATUS_APPROVED
-from clover_payment.utils import get_clover_transactions, get_device_name_for_profile, sum_amount
+from clover_payment.clover_client import (
+	STATUS_APPROVED,
+	STATUS_CANCELLED,
+	STATUS_DECLINED,
+	STATUS_PARTIALLY_REFUNDED,
+)
+from clover_payment.utils import (
+	UNRESOLVED_STATUSES,
+	get_clover_transactions,
+	get_device_name_for_profile,
+	sum_amount,
+)
 
 
 def _clover_rows(doc, mode_of_payment):
@@ -28,8 +38,11 @@ def validate_clover_payment(doc, method=None):
 	* Returns are skipped. TODO: automatic card refund on returns (see api.refund_transaction).
 	* Consolidated Sales Invoices (made by POS Closing Entry from already-guarded POS Invoices)
 	  are skipped, otherwise closing would fail.
+	* No submit while a Clover Transaction on the invoice is unresolved (Created / Waiting / Unknown).
+	* Approved Clover Transactions with no CLOVER amount on the invoice block submit (double payment).
 	* If the device has "Allow Manual Key Fallback", the cashier may submit without a Clover
-	  Transaction (they keyed the amount on the terminal themselves).
+	  Transaction (they keyed the amount on the terminal themselves), except right after the last
+	  attempt was Declined / Cancelled.
 	* Otherwise the CLOVER row total must equal the total of Approved Clover Transactions.
 	"""
 	if doc.doctype == "Sales Invoice" and (not doc.get("is_pos") or doc.get("is_consolidated")):
@@ -45,14 +58,51 @@ def validate_clover_payment(doc, method=None):
 	)
 
 	rows = _clover_rows(doc, device.mode_of_payment)
-	if not rows:
+	clover_amount = flt(sum(flt(r.amount) for r in rows), 2)
+	txns = get_clover_transactions(doc.doctype, doc.name)
+	approved = [t for t in txns if t.status == STATUS_APPROVED]
+
+	unresolved = [t for t in txns if t.status in UNRESOLVED_STATUSES]
+	if unresolved:
+		# The card MAY have been charged (or still can be). Submitting now could leave a charge that
+		# no invoice accounts for, or make the cashier take a second payment.
+		frappe.throw(
+			_(
+				"Clover transaction {0} on this invoice is still {1}. Wait for it to finish or use 'Check "
+				"status' before completing the order."
+			).format(unresolved[0].name, unresolved[0].status),
+			title=_("Clover payment unresolved"),
+		)
+
+	if not rows and not approved:
 		return
 
-	clover_amount = flt(sum(flt(r.amount) for r in rows), 2)
-	approved = get_clover_transactions(doc.doctype, doc.name, [STATUS_APPROVED])
+	if not rows:
+		# Approved card payment, but the CLOVER amount was removed (e.g. the customer then paid cash).
+		frappe.throw(
+			_(
+				"This invoice has approved Clover payment(s) of {0} ({1}) but no {2} amount. Put the amount back "
+				"on {2}, or void/refund the Clover payment first, so the customer is not charged twice."
+			).format(
+				frappe.format_value(sum_amount(approved), {"fieldtype": "Currency"}),
+				", ".join(a.name for a in approved),
+				frappe.bold(device.mode_of_payment),
+			),
+			title=_("Clover payment not on the invoice"),
+		)
 
 	if device.allow_manual_fallback and not approved:
-		# Fallback path: nothing to verify. The cashier keyed the card manually on the terminal.
+		# Fallback path: the cashier keyed the card manually on the terminal. Not allowed straight
+		# after a decline/cancel on the terminal, which is the usual way a stale amount stays here.
+		last = txns[-1] if txns else None
+		if last and last.status in (STATUS_DECLINED, STATUS_CANCELLED):
+			frappe.throw(
+				_(
+					"The last Clover attempt on this invoice was {0}, so the {1} amount is not paid. Charge again "
+					"on Clover, or change the payment method."
+				).format(_(last.status).lower(), frappe.bold(device.mode_of_payment)),
+				title=_("Clover payment not approved"),
+			)
 		return
 
 	approved_total = sum_amount(approved)
@@ -89,7 +139,7 @@ def _stamp_payment_row(row, approved):
 
 def warn_on_cancel(doc, method=None):
 	"""``before_cancel``: remind staff that cancelling an invoice does NOT refund the card."""
-	approved = get_clover_transactions(doc.doctype, doc.name, [STATUS_APPROVED])
+	approved = get_clover_transactions(doc.doctype, doc.name, [STATUS_APPROVED, STATUS_PARTIALLY_REFUNDED])
 	if approved:
 		frappe.msgprint(
 			_(

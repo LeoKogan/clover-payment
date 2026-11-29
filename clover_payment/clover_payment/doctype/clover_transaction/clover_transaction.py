@@ -11,7 +11,9 @@ Declined / Cancelled          : customer-side result. Nothing charged.
 Failed                        : request rejected or never sent. Nothing charged.
 Unknown                       : request was sent but the answer was lost. MAY be charged. Resolve by
                                 'Check status' (safe replay) or a manager's 'Mark as not charged'.
+                                Blocks submitting the invoice until resolved.
 Voided / Refunded             : reversed after approval.
+Partially Refunded            : part of the amount refunded; the rest can still be refunded.
 """
 
 from frappe.model.document import Document

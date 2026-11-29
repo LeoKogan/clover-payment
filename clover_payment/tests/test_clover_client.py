@@ -54,6 +54,26 @@ class TestInterpret(unittest.TestCase):
 		self.assertEqual(cc.interpret_payment_response(401, {"message": "bad token"}).status, "Failed")
 		self.assertEqual(cc.interpret_payment_response(404, {}).status, "Failed")
 
+	def test_cancel_message_does_not_hide_unknown_or_approved(self):
+		# A 5xx / 429 mentioning "cancel" may still have charged: Unknown, not Cancelled.
+		self.assertEqual(cc.interpret_payment_response(500, {"message": "request cancelled upstream"}).status, "Unknown")
+		self.assertEqual(cc.interpret_payment_response(429, {"message": "cancelled, slow down"}).status, "Unknown")
+		# An explicit paid=true wins over a stray "cancel" in the message.
+		r = cc.interpret_payment_response(200, {"id": "P", "paid": True, "message": "cancel window 25 min"})
+		self.assertEqual(r.status, "Approved")
+
+	def test_replay_rejection_is_unknown_not_failed(self):
+		# Replaying the same key while/after the original ran: a 4xx says nothing about the original.
+		for code in (400, 401, 403, 404, 409, 422):
+			self.assertEqual(cc.interpret_payment_response(code, {"message": "dup"}, replay=True).status, "Unknown", code)
+		self.assertEqual(cc.interpret_payment_response(409, {"message": "canceled? in progress"}, replay=True).status, "Unknown")
+		# Definite answers still count on a replay.
+		self.assertEqual(cc.interpret_payment_response(200, {"id": "P", "paid": True}, replay=True).status, "Approved")
+		self.assertEqual(cc.interpret_payment_response(402, {}, replay=True).status, "Declined")
+		self.assertEqual(cc.interpret_payment_response(209, {}, replay=True).status, "Cancelled")
+		# Without replay, a 409 is still a rejected (not charged) request.
+		self.assertEqual(cc.interpret_payment_response(409, {"message": "dup"}).status, "Failed")
+
 	def test_never_guess_success(self):
 		# 200 with an unrecognised body and any 5xx must be Unknown, never Approved.
 		self.assertEqual(cc.interpret_payment_response(200, {"foo": "bar"}).status, "Unknown")
